@@ -111,13 +111,26 @@ namespace AlphaCare.Models
         public int? BUSINESSCENTERID { get; set; }
     }
 
+    // one supervisor of a team (SC_SERVICETEAMSUPERVISOR, or the primary SC_SERVICETEAM.SUPERVISOR)
+    public class ServiceTeamSupervisorModel
+    {
+        public int TEAMID { get; set; }
+        public string STAFFID { get; set; } = "";
+        public string? EMPLOYEENAME { get; set; }
+        public string? DESIGNATIONNAME { get; set; }
+        public string? DEPARTMENTCODE { get; set; }
+        public string? OFFICEMOBILE { get; set; }
+        public int ISPRIMARY { get; set; }                   // 1 = SC_SERVICETEAM.SUPERVISOR (primary)
+    }
+
     public class ServiceTeamModel
     {
         public int ID { get; set; }
         public string? TEAMNAME { get; set; }
         public int? BUSINESSCENTERID { get; set; }
         public int? SERVICECENTERID { get; set; }
-        public string? SUPERVISOR { get; set; }
+        public string? SUPERVISOR { get; set; }               // primary supervisor (kept for YA / old readers)
+        public List<ServiceTeamSupervisorModel> Supervisors { get; set; } = new();
         public string? SERVICECENTERNAME { get; set; }
         public string? CENTERNAME { get; set; }
         public string? DESIGNATIONNAME { get; set; }

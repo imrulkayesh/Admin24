@@ -2,6 +2,9 @@
 // Dispatch module dashboard. Reuses the lists of DispatchRepository (waiting list, approver list, gate list, desk lists),
 // so the numbers are always the same as the numbers on the real Dispatch pages.
 // Scope of "my dispatches" = created by me OR sent from me (same rule as GetMyWaitingList).
+// Clickable cards (My Dispatches, Waiting Approval, Pending For My Approval, Gate Pass Pending) open their rows in a pop-up
+// (Dispatch/DashboardDetails); their count and their rows use the same FROM + WHERE (DispatchDashboardSql).
+// No Quick Actions on this dashboard (the Dispatch menu is in the side bar).
 // Program.cs (already added):  builder.Services.AddScoped<IModuleDashboardProvider, DispatchDashboardProvider>();
 using AlphaCare.Interface;
 using AlphaCare.Models;
@@ -32,18 +35,12 @@ namespace Admin360.Repositories
                  INNER JOIN EM_EMPLOYEE SE ON SE.USERID = D.FROMUSER
                  INNER JOIN DP_ISSUETYPE IT ON IT.ID = D.ISSUETYPEID";
 
-        private const string SqlWaitingMine = "SELECT COUNT(*)" + ListFrom + @"
-                 WHERE D.STATUSID = 1 AND D.GATEPASS >= 0 AND (D.CREATEDBY = :StaffId1 OR D.FROMUSER = :StaffId2)
-                   AND D.CREATEDATE >= TRUNC(SYSDATE) - 6";
-
-        private const string SqlForMyApproval = "SELECT COUNT(*)" + ListFrom + @"
-                 WHERE NVL(D.ISOPEN, 0) = 0 AND" + Active + @"AND EXISTS (SELECT 1 FROM DP_APPROVER A
-                          WHERE A.APPROVERID = :Approver
-                            AND A.BUSINESSCENTERID = E.BUSINESSCENTERID
-                            AND A.DEPARTMENTID = E.DEPARTMENTID
-                            AND A.COMPANYID = E.COMPANYID
-                            AND A.PRIORITY = D.STATUSID)
-                   AND D.CREATEDATE >= TRUNC(SYSDATE) - 6";
+        // cards with a detail list: COUNT over the shared FROM + WHERE (the pop-up lists exactly these rows)
+        private const string SqlWaitingMine = "SELECT COUNT(*)" + DispatchDashboardSql.WaitingMine;
+        private const string SqlForMyApproval = "SELECT COUNT(*)" + DispatchDashboardSql.ForMyApproval;
+        private const string SqlGatePassPending = "SELECT COUNT(*)" + DispatchDashboardSql.GatePassPending;
+        private const string SqlWaitingReceive = "SELECT COUNT(*)" + DispatchDashboardSql.WaitingReceive;
+        private const string DetailUrl = "~/Dispatch/DashboardDetails?kind=";
 
         private const string SqlGate = @"
                 SELECT COUNT(*)
@@ -71,8 +68,8 @@ namespace Admin360.Repositories
         // The SQL texts below use the same number (-6); if you change DAYS, change "- 6" in them too.
         private const int DAYS = 7;
 
-        // page that opens ONE dispatch (put your real url here, e.g. "~/Dispatch/Details?id=").  "" = the row is not a link.
-        private const string DetailsUrl = "";
+        // page that opens ONE dispatch (recent list)
+        private const string DetailsUrl = "~/Dispatch/ViewDispatch/";
 
         public bool CanHandle(ModuleModel module) =>
             (module.MODULENAME ?? "").IndexOf("dispatch", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -113,25 +110,21 @@ namespace Admin360.Repositories
             int centerId = _http.HttpContext?.Session.GetInt32("BusinessCenterID") ?? 0;
 
             // all queries run AT THE SAME TIME (each with its own connection) -> the page waits for the slowest one only
+            // my dispatches of the last 7 days (same rows as the "My Dispatches" pop-up)
             const string sqlRows = @"
                     SELECT D.ID, D.TRANSACTIONID, D.CREATEDATE, NVL(D.STATUSID, 0) AS STATUSID, NVL(D.GATEPASS, 0) AS GATEPASS,
-                           IT.ISSUETYPENAME, D.RECEIVERNAME, D.BUSINESSCENTER
-                      FROM DP_DISPATCH D
-                     INNER JOIN DP_ISSUETYPE IT ON IT.ID = D.ISSUETYPEID
-                     WHERE NVL(D.ISOPEN, 0) = 0
-                       AND NVL(D.GATEPASS, 0) >= 0
-                       AND D.CREATEDATE >= :FromDate
-                       AND D.CREATEDATE <  :ToDate
-                       AND (D.CREATEDBY = :StaffId1 OR D.FROMUSER = :StaffId2)";
+                           IT.ISSUETYPENAME, D.RECEIVERNAME, D.BUSINESSCENTER" + DispatchDashboardSql.Mine;
 
             var tRows = Task.Run(() =>
             {
                 using var c = _databaseService.GetConnection();
                 // bind variables are positional in ODP.NET: property order = order in the SQL
-                return c.Query<Row>(sqlRows, new { FromDate = from, ToDate = to, StaffId1 = staffId, StaffId2 = staffId }).ToList();
+                return c.Query<Row>(sqlRows, new { StaffId1 = staffId, StaffId2 = staffId }).ToList();
             });
             var tWaiting = Task.Run(() => Count(SqlWaitingMine, new { StaffId1 = staffId, StaffId2 = staffId }));
             var tApprove = Task.Run(() => Count(SqlForMyApproval, new { Approver = staffId }));
+            var tGatePending = Task.Run(() => Count(SqlGatePassPending, new { DispatchDashboardSql.GateFrom, StaffId1 = staffId }));
+            var tReceive = Task.Run(() => Count(SqlWaitingReceive, new { StaffId1 = staffId }));
             var tCenter = Task.Run(() =>
             {
                 if (centerId > 0) return centerId;
@@ -142,7 +135,7 @@ namespace Admin360.Repositories
                 }
                 catch { return 0; }
             });
-            Task.WaitAll(tRows, tWaiting, tApprove, tCenter);          // tRows: a real error here is reported to the page
+            Task.WaitAll(tRows, tWaiting, tApprove, tCenter, tGatePending, tReceive);   // tRows: a real error here is reported to the page
 
             centerId = tCenter.Result;
             var tGate = centerId > 0 ? Task.Run(() => Count(SqlGate, new { CenterId = centerId })) : Task.FromResult(0);
@@ -152,17 +145,20 @@ namespace Admin360.Repositories
 
             var rows = tRows.Result;
             var thisMonth = rows;                                      // rows already = last week only
-            int waitingMine = tWaiting.Result, forMyApproval = tApprove.Result;
+            int waitingMine = tWaiting.Result, forMyApproval = tApprove.Result, gatePending = tGatePending.Result, waitingReceive = tReceive.Result;
             int gate = tGate.Result, deskSend = tSend.Result, deskReceive = tRecv.Result;
 
-            var d = new ModuleDashboardData();
+            var d = new ModuleDashboardData { StatColumns = 4 };
+
+            // row 1: the four cards that open their list (click -> pop-up with the records)
             d.Stats.Add(new DashStat
             {
                 Title = "My Dispatches",
                 Value = thisMonth.Count.ToString(),
                 Icon = "fa-solid fa-truck-fast",
                 Color = "#4f46e5",
-                Sub = "last 7 days · today " + rows.Count(r => r.CREATEDATE.Date == today)
+                Sub = "last 7 days · today " + rows.Count(r => r.CREATEDATE.Date == today),
+                DetailUrl = DetailUrl + "mine"
             });
             d.Stats.Add(new DashStat
             {
@@ -170,7 +166,8 @@ namespace Admin360.Repositories
                 Value = waitingMine.ToString(),
                 Icon = "fa-solid fa-hourglass-half",
                 Color = "#d97706",
-                Sub = "my dispatches"
+                Sub = "my dispatches · last 7 days",
+                DetailUrl = DetailUrl + "waiting"
             });
             d.Stats.Add(new DashStat
             {
@@ -178,8 +175,22 @@ namespace Admin360.Repositories
                 Value = forMyApproval.ToString(),
                 Icon = "fa-solid fa-user-check",
                 Color = "#7c3aed",
-                Sub = forMyApproval > 0 ? "as approver - please review" : "as approver"
+                Sub = forMyApproval > 0 ? "as approver - please review" : "as approver",
+                DetailUrl = DetailUrl + "approval",
+                Highlight = forMyApproval > 0
             });
+            d.Stats.Add(new DashStat
+            {
+                Title = "Gate Pass Pending",
+                Value = gatePending.ToString(),
+                Icon = "fa-solid fa-door-closed",
+                Color = "#e11d48",
+                Sub = gatePending > 0 ? "approved · gate pass not done" : "no pending gate pass",
+                DetailUrl = DetailUrl + "gate",
+                Highlight = gatePending > 0
+            });
+
+            // row 2: information cards
             d.Stats.Add(new DashStat
             {
                 Title = "Approved / In Process",
@@ -195,6 +206,16 @@ namespace Admin360.Repositories
                 Icon = "fa-solid fa-ban",
                 Color = "#dc2626",
                 Sub = "last 7 days"
+            });
+            d.Stats.Add(new DashStat
+            {
+                Title = "Waiting For Received",
+                Value = waitingReceive.ToString(),
+                Icon = "fa-solid fa-box-open",
+                Color = "#0d9488",
+                Sub = waitingReceive > 0 ? "sent to me - please receive" : "sent to me",
+                DetailUrl = DetailUrl + "receive",
+                Highlight = waitingReceive > 0
             });
             d.Stats.Add(new DashStat
             {
@@ -260,8 +281,7 @@ namespace Admin360.Repositories
                 });
             }
 
-            // ---------- quick actions = the user's own Dispatch menu (real urls, only what the user may open) ----------
-            d.Actions = GenericModuleDashboardProvider.BuildFromMenu(menu).Actions;
+            // no Quick Actions on the Dispatch dashboard (removed on request - the pages are in the side bar menu)
             return d;
         }
     }

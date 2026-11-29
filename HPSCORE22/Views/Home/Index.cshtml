@@ -11,13 +11,14 @@
 
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/v4-shims.min.css" /> @* old FA4 icon names from UC_MODULE.ICON *@
+@* OFFLINE-SAFE: web font / CDN icons load in the background (layout already has the local Font Awesome) *@
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'" />
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" media="print" onload="this.media='all'" />
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/v4-shims.min.css" media="print" onload="this.media='all'" /> @* old FA4 icon names from UC_MODULE.ICON *@
 
 @* =========================================================================
    STYLES   (colours: .hm-page { --hm-... } block first)
-   [A] page   [B] module cards   [C] quick links   [D] notice board   [E] upcoming events   [F] toast
+   [A] page   [B] module cards   [C] quick links   [D] notice board   [E] upcoming events   [F] toast   [G] at a glance + pop-ups
    ========================================================================= *@
 <style>
     /* ===== [A] PAGE ===== */
@@ -767,6 +768,106 @@
             transition: none !important;
         }
     }
+
+    /* ===== [G] AT A GLANCE (module KPIs), documents, detail pop-ups ===== */
+    .hm-glance-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 22px 0 12px; flex-wrap: wrap; }
+        .hm-glance-head small { color: var(--hm-muted); font-weight: 500; margin-left: 8px; font-size: .78rem; }
+    /* Quick Access heading: same spacing as "At a Glance"; the grid below it needs no own top margin */
+    .hm-quick-head + .hm-quick { margin-top: 0; }
+    @@media (max-width: 576px) { .hm-quick-head small { display: block; margin-left: 0; } .hm-quick-head .hm-sec-title { flex-wrap: wrap; row-gap: 0; } }
+    .hm-mini-btn { border: 1.5px solid var(--hm-border); background: #fff; border-radius: 10px; padding: 6px 12px; font-weight: 600; font-size: .8rem; color: var(--hm-text); cursor: pointer; text-decoration: none; display: inline-flex; gap: 6px; align-items: center; }
+        .hm-mini-btn:hover { border-color: var(--hm-primary); color: var(--hm-primary); }
+        .hm-mini-btn.spin i { animation: hmGSpin .8s linear infinite; }
+    @@keyframes hmGSpin { to { transform: rotate(360deg); } }
+    .hm-glance { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .hm-mg { background: #fff; border: 1.5px solid var(--hm-border); border-radius: 18px; padding: 14px 16px; animation: hmRise .45s ease both; min-width: 0; }
+    .hm-mg-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+        .hm-mg-head .mi { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; color: #fff; background: var(--mc); box-shadow: 0 6px 14px -8px var(--mc); }
+        .hm-mg-head b { font-size: 1rem; }
+        .hm-mg-head a { margin-left: auto; font-size: .78rem; font-weight: 600; color: var(--mc); text-decoration: none; white-space: nowrap; }
+            .hm-mg-head a:hover { text-decoration: underline; }
+    .hm-kgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+    .hm-k { --kc: #4f46e5; position: relative; text-align: left; font: inherit; color: inherit; border: 1.5px solid var(--hm-border); background: #fff; border-radius: 14px; padding: 11px 12px 24px; cursor: pointer; overflow: hidden; transition: transform .18s, box-shadow .18s, border-color .18s; }
+        .hm-k::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--kc); }
+        .hm-k:hover { transform: translateY(-3px); box-shadow: 0 14px 24px -16px rgba(30,41,59,.45); border-color: color-mix(in srgb, var(--kc) 45%, var(--hm-border)); }
+        .hm-k:focus-visible { outline: 3px solid color-mix(in srgb, var(--kc) 55%, white); outline-offset: 2px; }
+        .hm-k .kt { display: flex; align-items: center; gap: 8px; }
+        .hm-k .ki { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; font-size: .85rem; color: var(--kc); background: color-mix(in srgb, var(--kc) 12%, white); flex: none; }
+        .hm-k .kv { font-size: 1.45rem; font-weight: 700; line-height: 1; }
+        .hm-k .kn { font-size: .76rem; font-weight: 600; color: var(--hm-text); margin-top: 7px; }
+        .hm-k .ks { font-size: .68rem; color: var(--hm-muted); margin-top: 2px; }
+        .hm-k .kgo { position: absolute; right: 10px; bottom: 6px; font-size: .64rem; font-weight: 600; color: var(--kc); opacity: .7; }
+        .hm-k:hover .kgo { opacity: 1; }
+        .hm-k.hot { background: linear-gradient(135deg, color-mix(in srgb, var(--kc) 8%, white), #fff 65%); }
+            .hm-k.hot .ki::after { content: ""; position: absolute; top: 9px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--kc); animation: hmGPulse 1.8s infinite; }
+    @@keyframes hmGPulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--kc) 55%, transparent); } 70% { box-shadow: 0 0 0 8px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+    .hm-mg-recent { margin-top: 12px; border-top: 1px dashed var(--hm-border); padding-top: 10px; }
+        .hm-mg-recent h6 { font-size: .74rem; text-transform: uppercase; letter-spacing: .04em; color: var(--hm-muted); margin: 0 0 6px; font-weight: 700; }
+        .hm-mg-recent a { display: block; padding: 6px 8px; border-radius: 9px; text-decoration: none; color: inherit; }
+            .hm-mg-recent a:hover { background: #f1f5f9; }
+            .hm-mg-recent a b { display: block; font-size: .8rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            .hm-mg-recent a span { font-size: .7rem; color: var(--hm-muted); }
+    .hm-mg-err { color: #b91c1c; font-size: .82rem; }
+    .hm-skel { height: 150px; border-radius: 18px; background: linear-gradient(90deg, #eef2f7 25%, #f8fafc 50%, #eef2f7 75%); background-size: 200% 100%; animation: hmSk 1.2s infinite; }
+    @@keyframes hmSk { to { background-position: -200% 0; } }
+    .hm-box-head .hm-manage { margin-left: auto; font-size: .74rem; padding: 4px 10px; }
+    button.hm-q { font: inherit; color: inherit; cursor: pointer; text-align: left; width: 100%; }
+    /* quick link the user may not open: greyed, no hover, no click */
+    /* (the card's entrance animation sets opacity, so the contents are dimmed, not the card) */
+    .hm-q.locked { cursor: not-allowed; background: #f8fafc; border-style: dashed; }
+        .hm-q.locked > * { opacity: .5; filter: grayscale(.8); }
+        .hm-q.locked:hover { transform: none; box-shadow: none; border-color: var(--hm-border); }
+        .hm-q.locked .go { color: var(--hm-muted); }
+    .hm-q .t2 small { font-size: .68rem; color: var(--hm-muted); font-weight: 500; margin-left: 4px; }
+
+    /* pop-ups (KPI details / documents) */
+    .hm-dlg { --hm-primary: #4f46e5; --hm-text: #1e293b; --hm-muted: #64748b; --hm-border: #e8ecf3; color: var(--hm-text); position: fixed; inset: 0; z-index: 1055; display: none; align-items: center; justify-content: center; padding: 16px; }
+        .hm-dlg.show { display: flex; }
+    .hm-dlg-back { position: absolute; inset: 0; background: rgba(15,23,42,.55); backdrop-filter: blur(2px); }
+    .hm-dlg-box { --dc: #4f46e5; position: relative; width: 100%; max-width: 980px; max-height: calc(100vh - 32px); display: flex; flex-direction: column; background: #fff; border-radius: 18px; box-shadow: 0 24px 60px rgba(15,23,42,.35); overflow: hidden; animation: hmRise .25s ease both; }
+        .hm-dlg-box.sm { max-width: 680px; }
+    .hm-dlg-head { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--hm-border); }
+        .hm-dlg-head .di { width: 40px; height: 40px; flex: none; border-radius: 12px; display: grid; place-items: center; color: var(--dc); background: color-mix(in srgb, var(--dc) 12%, white); }
+        .hm-dlg-head h4 { margin: 0; font-size: 1.02rem; font-weight: 700; }
+        .hm-dlg-head small { display: block; color: var(--hm-muted); font-size: .78rem; }
+        .hm-dlg-head .cnt { margin-left: 6px; padding: 1px 9px; border-radius: 999px; font-size: .74rem; font-weight: 700; color: #fff; background: var(--dc); }
+    .hm-dlg-x { margin-left: auto; width: 34px; height: 34px; border: 0; border-radius: 10px; background: transparent; color: var(--hm-muted); font-size: 1.05rem; cursor: pointer; }
+        .hm-dlg-x:hover { background: #f1f5f9; color: #0f172a; }
+    .hm-dlg-tools { display: flex; gap: 10px; align-items: center; padding: 10px 18px; border-bottom: 1px solid #f1f5f9; }
+        .hm-dlg-tools input { flex: 1; min-width: 0; border: 1px solid var(--hm-border); border-radius: 10px; padding: 7px 12px; font-size: .86rem; }
+            .hm-dlg-tools input:focus { outline: none; border-color: #a5b4fc; box-shadow: 0 0 0 3px rgba(99,102,241,.15); }
+        .hm-dlg-tools span { font-size: .78rem; color: var(--hm-muted); white-space: nowrap; }
+    .hm-dlg-body { overflow: auto; flex: 1; min-height: 110px; -webkit-overflow-scrolling: touch; }
+    .hm-dt { width: 100%; min-width: 640px; border-collapse: separate; border-spacing: 0; font-size: .84rem; }
+        .hm-dt th { position: sticky; top: 0; z-index: 1; background: #f8fafc; color: #475569; text-align: left; font-size: .72rem; text-transform: uppercase; letter-spacing: .03em; font-weight: 700; padding: 10px 12px; border-bottom: 1px solid var(--hm-border); white-space: nowrap; }
+        .hm-dt td { padding: 9px 12px; border-bottom: 1px solid #f1f5f9; vertical-align: top; }
+        .hm-dt tbody tr[data-url] { cursor: pointer; }
+            .hm-dt tbody tr[data-url]:hover td { background: #f5f3ff; }
+        .hm-dt .tx { font-weight: 700; color: #4338ca; }
+        .hm-dt .sub { display: block; color: #94a3b8; font-size: .75rem; }
+        .hm-dt .num { text-align: right; font-weight: 600; white-space: nowrap; }
+        .hm-dt .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: .72rem; font-weight: 700; color: var(--pc); background: color-mix(in srgb, var(--pc) 12%, white); white-space: nowrap; }
+    .hm-dlg-empty { padding: 40px 16px; text-align: center; color: var(--hm-muted); }
+        .hm-dlg-empty i { display: block; font-size: 1.8rem; margin-bottom: 8px; opacity: .5; }
+    .hm-dlg-foot { display: flex; justify-content: space-between; gap: 10px; padding: 11px 18px; border-top: 1px solid var(--hm-border); background: #fafafa; font-size: .8rem; color: var(--hm-muted); flex-wrap: wrap; }
+        .hm-dlg-foot a { font-weight: 600; text-decoration: none; }
+    .hm-doc { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid #f1f5f9; }
+        .hm-doc .fi { width: 42px; height: 42px; flex: none; border-radius: 11px; display: grid; place-items: center; font-size: 1.15rem; }
+            .hm-doc .fi.pdf { color: #dc2626; background: #fee2e2; }
+            .hm-doc .fi.word { color: #2563eb; background: #dbeafe; }
+        .hm-doc .dt { flex: 1; min-width: 0; }
+            .hm-doc .dt b { display: block; font-size: .9rem; overflow-wrap: anywhere; }
+            .hm-doc .dt span { font-size: .74rem; color: var(--hm-muted); overflow-wrap: anywhere; }
+        .hm-doc .da { display: flex; gap: 6px; flex: none; }
+    body.hm-dlg-open { overflow: hidden; }
+    @@media (max-width: 1100px) { .hm-glance { grid-template-columns: 1fr; } }
+    @@media (max-width: 576px) {
+        .hm-kgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .hm-dlg { padding: 8px; align-items: flex-end; }
+        .hm-dlg-box { max-height: 92vh; }
+        .hm-doc { flex-wrap: wrap; }
+        .hm-doc .da { width: 100%; justify-content: flex-end; }
+    }
 </style>
 
 <!--begin::App Main-->
@@ -799,8 +900,18 @@
             </div>
             <div class="hm-modules" id="moduleGrid"></div>
 
-            <!-- QUICK LINKS (small cards) - items are in the script: [5] -->
-            <div class="hm-quick" id="quickGrid"></div>
+            <!-- QUICK ACCESS: documents (Admin Rules / Holiday / Dress Code / Software Manual) + Create Dispatch / Service Ticket - built in [6] -->
+            <div class="hm-glance-head hm-quick-head">
+                <div class="hm-sec-title"><i class="fas fa-bolt" style="color:#f59e0b"></i> Quick Access<small>Company documents and shortcuts</small></div>
+            </div>
+            <div class="hm-quick" id="quickGrid" role="region" aria-label="Quick Access"></div>
+
+            <!-- AT A GLANCE: KPI cards of my modules - built in [8] -->
+            <div class="hm-glance-head">
+                <div class="hm-sec-title"><i class="fas fa-gauge-high" style="color:#4f46e5"></i> At a Glance<small id="kpiUpdated"></small></div>
+                <button type="button" class="hm-mini-btn" id="kpiRefresh" title="Fresh numbers"><i class="fas fa-rotate"></i> Refresh</button>
+            </div>
+            <div class="hm-glance" id="kpiArea"><div class="hm-skel"></div><div class="hm-skel"></div></div>
 
             <!-- NOTICE + EVENTS -->
             <div class="hm-bottom">
@@ -809,16 +920,18 @@
                 <div class="hm-box">
                     <div class="hm-box-head">
                         <span class="hi" style="background:#14b8a6"><i class="fas fa-bullhorn"></i></span> Notice Board
+                        <a class="hm-mini-btn hm-manage" data-manage="notices" style="display:none" title="Create / edit / publish notices"><i class="fas fa-gear"></i> Manage</a>
                     </div>
-                    <div class="hm-nlist" id="noticeList"></div>
+                    <div class="hm-nlist" id="noticeList"><div class="hm-skel" style="height:120px"></div></div>
                 </div>
 
                 <!-- UPCOMING EVENTS -->
                 <div class="hm-box">
                     <div class="hm-box-head">
                         <span class="hi" style="background:#f59e0b"><i class="fas fa-calendar-days"></i></span> Upcoming Events
+                        <a class="hm-mini-btn hm-manage" data-manage="events" style="display:none" title="Create / edit / publish events"><i class="fas fa-gear"></i> Manage</a>
                     </div>
-                    <div class="hm-tl" id="eventList"></div>
+                    <div class="hm-tl" id="eventList"><div class="hm-skel" style="height:120px"></div></div>
                 </div>
             </div>
         </div>
@@ -828,10 +941,28 @@
 
 <div class="hm-toast" id="hmToast"></div>
 
+<!-- pop-up: KPI details (rows) / documents of a section -->
+<div class="hm-dlg" id="hmDlg" role="dialog" aria-modal="true" aria-labelledby="hmDlgTitle" aria-hidden="true">
+    <div class="hm-dlg-back" data-close></div>
+    <div class="hm-dlg-box" id="hmDlgBox">
+        <div class="hm-dlg-head">
+            <span class="di"><i id="hmDlgIcon"></i></span>
+            <div><h4 id="hmDlgTitle"></h4><small id="hmDlgSub"></small></div>
+            <button type="button" class="hm-dlg-x" data-close aria-label="Close"><i class="fas fa-xmark"></i></button>
+        </div>
+        <div class="hm-dlg-tools" id="hmDlgTools">
+            <input type="search" id="hmDlgSearch" placeholder="Search in the list..." autocomplete="off" aria-label="Search the list" />
+            <span id="hmDlgShown"></span>
+        </div>
+        <div class="hm-dlg-body" id="hmDlgBody" tabindex="0"></div>
+        <div class="hm-dlg-foot"><span id="hmDlgNote"></span><a id="hmDlgMore" href="#" style="display:none"></a></div>
+    </div>
+</div>
+
 @* =========================================================================
    SCRIPT  (easy to read - every part has a number)
-   [1] settings        [2] DATA you replace later (modules / quick links / notices / events)
-   [3] small helpers   [4] module cards   [5] quick links   [6] notice board   [7] upcoming events
+   [1] settings   [2] modules (from the page)   [3] small helpers   [4] module cards
+   [5] data from /HomeDashboard/Data   [6] quick links + documents   [7] at a glance (KPIs)   [8] notice board   [9] upcoming events   [10] pop-ups
    ========================================================================= *@
 @section Scripts {
     <script>
@@ -850,42 +981,6 @@
                 ['#22c55e', '#16a34a'], ['#06b6d4', '#0891b2'], ['#f59e0b', '#d97706'], ['#8b5cf6', '#7c3aed'],
                 ['#10b981', '#059669'], ['#ec4899', '#db2777'], ['#3b82f6', '#2563eb'], ['#14b8a6', '#0d9488'],
                 ['#f97316', '#ea580c'], ['#6366f1', '#4f46e5'], ['#ef4444', '#dc2626'], ['#84cc16', '#65a30d']
-            ];
-
-            // QUICK LINKS:  t1 = small text, t2 = big text, c = colour, u = link, icon = Font Awesome icon
-            var quick = [
-                { t1: 'Admin Rules',    t2: 'View',   c: '#38bdf8', icon: 'fa-scale-balanced',  u: '#' },
-                { t1: 'Service Ticket', t2: 'Create', c: '#38bdf8', icon: 'fa-ticket',          u: '#' },
-                { t1: 'Holiday',        t2: 'View',   c: '#ec4899', icon: 'fa-umbrella-beach',  u: '#' },
-                { t1: 'Dress Code',     t2: 'View',   c: '#22b8e8', icon: 'fa-shirt',           u: '#' },
-                { t1: 'Admin Rules',    t2: 'View',   c: '#2563eb', icon: 'fa-scale-balanced',  u: '#' },
-                { t1: 'Service Ticket', t2: 'Create', c: '#f5b324', icon: 'fa-ticket',          u: '#' }
-            ];
-
-            // sample dates are "today + N days" so the demo always looks alive.
-            // When you use database data, write real dates like  date: '2026-10-20'
-            function plusDays(n) { var d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-
-            // NOTICES:  title, pri (High / Medium / Low), dept, date (yyyy-mm-dd), text
-            var notices = [
-                { title: 'IOM Policy Update', pri: 'High', dept: 'HR', date: plusDays(-1),
-                  text: 'Please be informed that all IOM and LEAVE Applications must be applied / submitted within 24 hours. These instructions will be effective from the next month.' },
-                { title: 'Gatepass Approval Rule', pri: 'Medium', dept: 'Admin', date: plusDays(-4),
-                  text: 'All material gatepass must be approved by the department head before dispatch from the factory gate.' },
-                { title: 'Office Holiday Notice', pri: 'Low', dept: 'HR', date: plusDays(-9),
-                  text: 'Office will remain closed on the upcoming public holiday. Normal operation resumes the next working day.' },
-                { title: 'New Dress Code', pri: 'Medium', dept: 'HR', date: plusDays(-12),
-                  text: 'Formal dress is required Sunday to Thursday. Casual dress is allowed on Friday only.' }
-            ];
-
-            // EVENTS:  date = yyyy-mm-dd, time = HH:mm (24 hour), n = number of people, c = colour
-            var events = [
-                { date: plusDays(0),  time: '15:00', t: 'Quarterly Town Hall',          loc: 'Auditorium, Level 4', n: 320, c: '#0d9488', info: 'Company results and open question time with management.' },
-                { date: plusDays(1),  time: '11:00', t: 'Fire Safety Drill',            loc: 'Factory Floor A',     n: 240, c: '#f59e0b', info: 'Everyone must go to the assembly point when the alarm rings.' },
-                { date: plusDays(1),  time: '16:30', t: 'Admin Team Meeting',           loc: 'Meeting Room 2',      n: 12,  c: '#7c3aed', info: 'Weekly review of tickets and gatepass.' },
-                { date: plusDays(4),  time: '10:00', t: 'Blood Donation Drive',         loc: 'Reception Lobby',     n: 120, c: '#ef4444', info: 'Please drink enough water and have breakfast before you donate.' },
-                { date: plusDays(9),  time: '07:30', t: 'Inter-Department Sports Day',  loc: 'Company Ground',      n: 400, c: '#7c3aed', info: 'Register your department team with the HR desk.' },
-                { date: plusDays(16), time: '17:00', t: 'Long Service Award Ceremony',  loc: 'Rooftop Garden',      n: 200, c: '#b45309', info: 'Tea and snacks will be served after the ceremony.' }
             ];
 
             /* [3] ===== SMALL HELPERS ===== */
@@ -967,73 +1062,232 @@
             });
             drawModules();
 
-            /* [5] ===== QUICK LINKS ===== */
-            // one small card for every item of the "quick" list above
-            $('quickGrid').innerHTML = quick.map(function (q, i) {
-                return '<a class="hm-q" href="' + esc(q.u || '#') + '" style="--qc:' + q.c + ';animation-delay:' + (i * 50) + 'ms">' +
-                         '<span class="qico"><i class="fas ' + esc(q.icon || 'fa-circle') + '"></i></span>' +
-                         '<span><div class="t1">' + esc(q.t1) + '</div><div class="t2">' + esc(q.t2) + '</div></span>' +
-                         '<i class="fas fa-arrow-right go"></i>' +
-                       '</a>';
-            }).join('');
-
-            /* [6] ===== NOTICE BOARD ===== */
+            /* [5] ===== DATA from the server: /HomeDashboard/Data ===== */
+            var DATA_URL = '@Url.Action("Data", "HomeDashboard")';
             var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
             var priColor = { High: '#ef4444', Medium: '#f59e0b', Low: '#10b981' };      // stripe colour of each priority
-
-            function toDate(s) { var a = s.split('-'); return new Date(+a[0], +a[1] - 1, +a[2]); }
-            function niceDate(s) { var d = toDate(s); return p2(d.getDate()) + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); }
+            var home = null;                                                             // last data
+            function hexColor(c) { return /^#[0-9a-fA-F]{6}$/.test(c || '') ? c : '#4f46e5'; }
+            function toDate(s) { var a = String(s || '').split('-'); return new Date(+a[0], +a[1] - 1, +a[2]); }
+            function niceDate(s) { if (!s) return ''; var d = toDate(s); return p2(d.getDate()) + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); }
             function daysFromToday(s) { var t = new Date(); t.setHours(0, 0, 0, 0); return Math.round((toDate(s) - t) / 864e5); }
+            function fmtSize(b) { return !b ? '' : b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; }
 
-            // one card for every notice
-            $('noticeList').innerHTML = notices.length ? notices.map(function (n, i) {
-                var isNew = -daysFromToday(n.date) <= S.NEW_DAYS;
-                return '<div class="hm-n" style="--nc:' + priColor[n.pri] + ';animation-delay:' + (i * 50) + 'ms">' +
-                         '<div class="nh"><div>' +
-                           '<div class="nt">' + esc(n.title) + '</div>' +
-                           '<div class="nm"><span class="hm-pri">' + esc(n.pri) + '</span>' +
-                           '<span><i class="fas fa-users"></i> ' + esc(n.dept) + '</span>' +
-                           '<span><i class="far fa-clock"></i> ' + niceDate(n.date) + '</span>' + (isNew ? '<span class="hm-new">NEW</span>' : '') + '</div>' +
-                         '</div><i class="fas fa-chevron-down chev"></i></div>' +
-                         '<div class="nb">' + esc(n.text) + '</div>' +
-                       '</div>';
-            }).join('') : '<div class="hm-empty"><i class="far fa-bell-slash"></i>No notice.</div>';
+            function load(fresh) {
+                var btn = $('kpiRefresh'); btn.classList.add('spin');
+                return fetch(DATA_URL + (fresh ? '?refresh=1' : ''), { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                    .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+                    .then(function (d) {
+                        if (!d.success) throw new Error(d.message || 'error');
+                        home = d;
+                        drawQuick(d); drawKpis(d); drawNotices(d.notices || []); drawEvents(d.events || []);
+                        document.querySelectorAll('[data-manage]').forEach(function (a) {
+                            a.style.display = d.canManage ? '' : 'none';
+                            a.href = (d.manageUrl || '#') + '?tab=' + a.getAttribute('data-manage');
+                        });
+                        $('kpiUpdated').textContent = 'Updated ' + (d.updatedAt || '');
+                    })
+                    .catch(function () {
+                        $('kpiArea').innerHTML = '<div class="hm-mg"><div class="hm-mg-err"><i class="fas fa-triangle-exclamation"></i> The dashboard could not be loaded. Press Refresh to try again.</div></div>';
+                        $('noticeList').innerHTML = '<div class="hm-empty"><i class="fas fa-triangle-exclamation"></i>Could not load the notices.</div>';
+                        $('eventList').innerHTML = '<div class="hm-empty"><i class="fas fa-triangle-exclamation"></i>Could not load the events.</div>';
+                    })
+                    .finally(function () { btn.classList.remove('spin'); });
+            }
+            $('kpiRefresh').addEventListener('click', function () { load(true); });
 
-            // click a notice = open / close its text
-            $('noticeList').addEventListener('click', function (e) {
+            /* [6] ===== QUICK LINKS: the document sections + Service Ticket ===== */
+            function drawQuick(d) {
+                var items = (d.documents || []).map(function (c) {
+                    var n = (c.items || []).length;
+                    return { t1: c.name, t2: 'View', count: n + (n === 1 ? ' file' : ' files'), c: hexColor(c.color), icon: c.icon, doc: c.key };
+                });
+                (d.quickLinks || []).forEach(function (l) {
+                    items.push({ t1: l.title, t2: l.sub, c: hexColor(l.color), icon: l.icon, u: l.url, locked: !l.allowed });
+                });
+                $('quickGrid').innerHTML = items.map(function (q, i) {
+                    var tag, end;
+                    if (q.doc) { tag = 'button type="button" data-doc="' + esc(q.doc) + '"'; end = 'button'; }
+                    else if (q.locked) {        // not permitted: no link, no click
+                        tag = 'span role="link" aria-disabled="true" tabindex="-1" title="You do not have permission for ' + esc(q.t1) + '"'; end = 'span';
+                    }
+                    else { tag = 'a href="' + esc(q.u) + '"'; end = 'a'; }
+                    return '<' + tag + ' class="hm-q' + (q.locked ? ' locked' : '') + '" style="--qc:' + q.c + ';animation-delay:' + (i * 50) + 'ms">' +
+                             '<span class="qico"><i class="fas ' + esc(q.icon) + '"></i></span>' +
+                             '<span><div class="t1">' + esc(q.t1) + '</div><div class="t2">' + esc(q.t2) + (q.count ? '<small>' + esc(q.count) + '</small>' : '') + '</div></span>' +
+                             '<i class="fas ' + (q.locked ? 'fa-lock' : 'fa-arrow-right') + ' go"></i>' +
+                           '</' + end + '>';
+                }).join('');
+            }
+            $('quickGrid').addEventListener('click', function (e) {
+                var lk = e.target.closest('.hm-q.locked');
+                if (lk) { e.preventDefault(); toast('You do not have permission for ' + lk.querySelector('.t1').textContent + '.', true); return; }
+                var b = e.target.closest('[data-doc]'); if (b) openDocs(b.getAttribute('data-doc'), b);
+            });
+
+            /* [7] ===== AT A GLANCE: one panel per module, clickable KPI cards ===== */
+            function drawKpis(d) {
+                var groups = d.kpis || [];
+                if (!groups.length) { $('kpiArea').innerHTML = '<div class="hm-mg"><div class="hm-empty" style="border:0"><i class="fas fa-chart-simple"></i>No module figures for you yet.</div></div>'; return; }
+                $('kpiArea').innerHTML = groups.map(function (g, gi) {
+                    var mc = hexColor(g.color);
+                    var head = '<div class="hm-mg-head" style="--mc:' + mc + '"><span class="mi"><i class="fas ' + esc(g.icon) + '"></i></span><b>' + esc(g.title) + '</b>' +
+                               (g.url ? '<a href="' + esc(g.url) + '">Open module <i class="fas fa-arrow-right"></i></a>' : '') + '</div>';
+                    if (g.error) return '<div class="hm-mg" style="animation-delay:' + (gi * 60) + 'ms">' + head + '<div class="hm-mg-err"><i class="fas fa-triangle-exclamation"></i> ' + esc(g.error) + '</div></div>';
+                    var cards = (g.cards || []).map(function (k) {
+                        var hot = k.highlight ? ' hot' : '';
+                        return '<button type="button" class="hm-k' + hot + '" style="--kc:' + hexColor(k.color) + '" data-detail="' + esc(k.detail || '') + '" data-title="' + esc(k.title) + '" data-icon="' + esc(k.icon) + '" title="Show the list">' +
+                               '<div class="kt"><span class="ki"><i class="fas ' + esc(k.icon) + '"></i></span><span class="kv">' + esc(k.value) + '</span></div>' +
+                               '<div class="kn">' + esc(k.title) + '</div><div class="ks">' + esc(k.sub || '') + '</div><span class="kgo">View <i class="fas fa-arrow-right"></i></span></button>';
+                    }).join('');
+                    var recent = (g.recent && g.recent.length) ? '<div class="hm-mg-recent"><h6>' + esc(g.recentTitle || 'Recent') + '</h6>' + g.recent.map(function (r) {
+                        return '<a href="' + esc(r.url || '#') + '"><b>' + esc(r.title) + '</b><span>' + esc(r.sub || '') + '</span></a>';
+                    }).join('') + '</div>' : '';
+                    return '<div class="hm-mg" style="animation-delay:' + (gi * 60) + 'ms">' + head + '<div class="hm-kgrid">' + cards + '</div>' + recent + '</div>';
+                }).join('');
+            }
+            $('kpiArea').addEventListener('click', function (e) {
+                var b = e.target.closest('.hm-k[data-detail]'); if (b && b.getAttribute('data-detail')) openDetails(b);
+            });
+
+            /* [8] ===== NOTICE BOARD ===== */
+            function drawNotices(notices) {
+                $('noticeList').innerHTML = notices.length ? notices.map(function (n, i) {
+                    var isNew = -daysFromToday(n.date) <= S.NEW_DAYS;
+                    return '<div class="hm-n" style="--nc:' + (priColor[n.pri] || '#f59e0b') + ';animation-delay:' + (i * 50) + 'ms">' +
+                             '<div class="nh"><div>' +
+                               '<div class="nt">' + esc(n.title) + '</div>' +
+                               '<div class="nm"><span class="hm-pri">' + esc(n.pri) + '</span>' +
+                               (n.dept ? '<span><i class="fas fa-users"></i> ' + esc(n.dept) + '</span>' : '') +
+                               '<span><i class="far fa-clock"></i> ' + niceDate(n.date) + '</span>' + (isNew ? '<span class="hm-new">NEW</span>' : '') + '</div>' +
+                             '</div><i class="fas fa-chevron-down chev"></i></div>' +
+                             '<div class="nb">' + esc(n.text || '') + '</div>' +
+                           '</div>';
+                }).join('') : '<div class="hm-empty"><i class="far fa-bell-slash"></i>No notice.</div>';
+            }
+            $('noticeList').addEventListener('click', function (e) {          // click a notice = open / close its text
                 var box = e.target.closest('.hm-n'); if (!box) return;
                 var wasOpen = box.classList.contains('open');
                 this.querySelectorAll('.hm-n.open').forEach(function (x) { x.classList.remove('open'); });
                 box.classList.toggle('open', !wasOpen);
             });
 
-            /* [7] ===== UPCOMING EVENTS ===== */
-            function clock(t) { var a = t.split(':'), h = +a[0]; return p2(h % 12 || 12) + ':' + a[1] + ' ' + (h >= 12 ? 'PM' : 'AM'); }
+            /* [9] ===== UPCOMING EVENTS ===== */
+            function clock(t) { var a = String(t || '00:00').split(':'), h = +a[0]; return p2(h % 12 || 12) + ':' + a[1] + ' ' + (h >= 12 ? 'PM' : 'AM'); }
             function whenText(days) { return days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : 'In ' + days + ' days'; }
-
-            // only today and the coming days, nearest first
-            var coming = events.filter(function (e) { return daysFromToday(e.date) >= 0; })
-                               .sort(function (x, y) { return (x.date + x.time).localeCompare(y.date + y.time); });
-
-            $('eventList').innerHTML = coming.length ? coming.map(function (e, i) {
-                var days = daysFromToday(e.date);
-                return '<div class="hm-te' + (days === 0 ? ' today' : '') + '" style="--ec:' + e.c + ';animation-delay:' + (i * 50) + 'ms">' +
-                         '<div class="tm"><b>' + clock(e.time) + '</b><small>' + whenText(days) + '</small></div>' +
-                         '<div class="rail"><i></i></div>' +
-                         '<div class="card"><h6>' + esc(e.t) + '</h6>' +
-                           '<div class="meta"><span><i class="far fa-calendar"></i>' + niceDate(e.date) + '</span>' +
-                           '<span><i class="fas fa-location-dot"></i>' + esc(e.loc) + '</span><span><i class="fas fa-user-group"></i>' + e.n + '</span></div>' +
-                           '<div class="more"><p>' + esc(e.info || '') + '</p></div>' +
-                         '</div></div>';
-            }).join('') : '<div class="hm-empty"><i class="far fa-calendar-xmark"></i>No upcoming event.</div>';
-
-            // click an event = open / close its details
-            $('eventList').addEventListener('click', function (e) {
+            function drawEvents(events) {
+                var coming = events.filter(function (e) { return daysFromToday(e.date) >= 0; });
+                $('eventList').innerHTML = coming.length ? coming.map(function (e, i) {
+                    var days = daysFromToday(e.date);
+                    return '<div class="hm-te' + (days === 0 ? ' today' : '') + '" style="--ec:' + hexColor(e.c) + ';animation-delay:' + (i * 50) + 'ms">' +
+                             '<div class="tm"><b>' + clock(e.time) + '</b><small>' + whenText(days) + '</small></div>' +
+                             '<div class="rail"><i></i></div>' +
+                             '<div class="card"><h6>' + esc(e.t) + '</h6>' +
+                               '<div class="meta"><span><i class="far fa-calendar"></i>' + niceDate(e.date) + '</span>' +
+                               (e.loc ? '<span><i class="fas fa-location-dot"></i>' + esc(e.loc) + '</span>' : '') +
+                               (e.n != null ? '<span><i class="fas fa-user-group"></i>' + esc(e.n) + '</span>' : '') + '</div>' +
+                               (e.info ? '<div class="more"><p>' + esc(e.info) + '</p></div>' : '') +
+                             '</div></div>';
+                }).join('') : '<div class="hm-empty"><i class="far fa-calendar-xmark"></i>No upcoming event.</div>';
+            }
+            $('eventList').addEventListener('click', function (e) {           // click an event = open / close its details
                 var card = e.target.closest('.card'); if (!card) return;
                 var wasOpen = card.classList.contains('open');
                 this.querySelectorAll('.card.open').forEach(function (x) { x.classList.remove('open'); });
                 card.classList.toggle('open', !wasOpen);
             });
+
+            /* [10] ===== POP-UP: KPI details / documents ===== */
+            var dlg = $('hmDlg'), dlgRows = [], dlgCols = [], dlgLast = null;
+            function openDlg(title, sub, icon, color, opener, small) {
+                dlgLast = opener;
+                $('hmDlgBox').style.setProperty('--dc', hexColor(color));
+                $('hmDlgBox').classList.toggle('sm', !!small);
+                $('hmDlgIcon').className = 'fas ' + (icon || 'fa-list');
+                $('hmDlgTitle').textContent = title; $('hmDlgSub').textContent = sub || '';
+                $('hmDlgSearch').value = ''; $('hmDlgShown').textContent = ''; $('hmDlgNote').textContent = '';
+                $('hmDlgMore').style.display = 'none';
+                dlg.classList.add('show'); dlg.setAttribute('aria-hidden', 'false'); document.body.classList.add('hm-dlg-open');
+            }
+            function closeDlg() {
+                if (!dlg.classList.contains('show')) return;
+                dlg.classList.remove('show'); dlg.setAttribute('aria-hidden', 'true'); document.body.classList.remove('hm-dlg-open');
+                if (dlgLast && dlgLast.focus) dlgLast.focus();
+            }
+            dlg.addEventListener('click', function (e) {
+                if (e.target.closest('[data-close]')) { closeDlg(); return; }
+                var tr = e.target.closest('tbody tr[data-url]'); if (tr) location.href = tr.getAttribute('data-url');
+            });
+            dlg.addEventListener('keydown', function (e) {
+                if (e.key === 'Enter') { var tr = e.target.closest && e.target.closest('tbody tr[data-url]'); if (tr) location.href = tr.getAttribute('data-url'); }
+            });
+            document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeDlg(); });
+
+            // KPI rows (JSON of /HomeDashboard/Details or /Dispatch/DashboardDetails)
+            function cell(r, k) {
+                var v = r[k], s = r[k + 'Sub'];
+                if (k === 'tx') return '<td class="tx">' + esc(v || '-') + '</td>';
+                if (k === 'status') return '<td>' + (v ? '<span class="pill" style="--pc:' + hexColor(r.statusColor) + '">' + esc(v) + '</span>' : '-') + '</td>';
+                if (k === 'days') return '<td class="num">' + (v == null ? '-' : v === 0 ? 'Today' : esc(v) + (v === 1 ? ' day' : ' days')) + '</td>';
+                return '<td>' + esc(v == null || v === '' ? '-' : v) + (s ? '<span class="sub">' + esc(s) + '</span>' : '') + '</td>';
+            }
+            function drawRows() {
+                $('hmDlgTools').style.display = '';
+                var q = $('hmDlgSearch').value.trim().toLowerCase();
+                var list = !q ? dlgRows : dlgRows.filter(function (r) {
+                    return dlgCols.map(function (c) { return [r[c.key], r[c.key + 'Sub']].join(' '); }).join(' ').toLowerCase().indexOf(q) >= 0;
+                });
+                $('hmDlgShown').textContent = q ? list.length + ' of ' + dlgRows.length : dlgRows.length + ' record(s)';
+                if (!dlgRows.length) { $('hmDlgBody').innerHTML = '<div class="hm-dlg-empty"><i class="far fa-folder-open"></i>Nothing here - all clear.</div>'; return; }
+                if (!list.length) { $('hmDlgBody').innerHTML = '<div class="hm-dlg-empty"><i class="fas fa-filter-circle-xmark"></i>No record matches your search.</div>'; return; }
+                $('hmDlgBody').innerHTML = '<table class="hm-dt"><thead><tr>' + dlgCols.map(function (c) { return '<th' + (c.key === 'days' ? ' class="num"' : '') + '>' + esc(c.header) + '</th>'; }).join('') +
+                    '</tr></thead><tbody>' + list.map(function (r) {
+                        return '<tr' + (r.url ? ' data-url="' + esc(r.url) + '" tabindex="0"' : '') + '>' + dlgCols.map(function (c) { return cell(r, c.key); }).join('') + '</tr>';
+                    }).join('') + '</tbody></table>';
+            }
+            $('hmDlgSearch').addEventListener('input', function () { if (dlgCols.length) drawRows(); });
+
+            function openDetails(btn) {
+                openDlg(btn.getAttribute('data-title'), 'Loading...', btn.getAttribute('data-icon'), btn.style.getPropertyValue('--kc'), btn);
+                dlgRows = []; dlgCols = [];
+                $('hmDlgBody').innerHTML = '<div class="hm-dlg-empty"><i class="fas fa-spinner fa-spin"></i>Loading...</div>';
+                setTimeout(function () { $('hmDlgSearch').focus(); }, 30);
+                fetch(btn.getAttribute('data-detail'), { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                    .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+                    .then(function (j) {
+                        if (!j.success) throw new Error(j.message || 'error');
+                        $('hmDlgTitle').innerHTML = esc(j.title) + '<span class="cnt">' + esc(j.total) + '</span>';
+                        $('hmDlgSub').textContent = j.subtitle || '';
+                        dlgCols = j.columns || []; dlgRows = j.rows || [];
+                        if (j.moreUrl) { var m = $('hmDlgMore'); m.href = j.moreUrl; m.innerHTML = esc(j.moreText || 'Open') + ' <i class="fas fa-arrow-right"></i>'; m.style.display = ''; }
+                        $('hmDlgNote').textContent = (j.truncated ? 'Showing the newest ' + j.total + ' records. ' : '') + (dlgRows.some(function (r) { return r.url; }) ? 'Click a row to open it.' : '');
+                        drawRows();
+                    })
+                    .catch(function (e) {
+                        $('hmDlgSub').textContent = '';
+                        $('hmDlgBody').innerHTML = '<div class="hm-dlg-empty"><i class="fas fa-triangle-exclamation"></i>The list could not be loaded. Please try again.</div>';
+                    });
+            }
+
+            // documents of a section: PDF opens in the browser, Word downloads
+            function openDocs(key, opener) {
+                var c = ((home && home.documents) || []).filter(function (x) { return x.key === key; })[0];
+                if (!c) return;
+                dlgCols = []; dlgRows = [];
+                openDlg(c.name, (c.items.length || 'No') + ' document' + (c.items.length === 1 ? '' : 's'), c.icon, c.color, opener, true);
+                $('hmDlgTools').style.display = 'none';
+                $('hmDlgBody').innerHTML = c.items.length ? c.items.map(function (d) {
+                    var pdf = !!d.pdf;
+                    return '<div class="hm-doc"><span class="fi ' + (pdf ? 'pdf' : 'word') + '"><i class="fas ' + (pdf ? 'fa-file-pdf' : 'fa-file-word') + '"></i></span>' +
+                           '<div class="dt"><b>' + esc(d.title) + '</b><span>' + esc(d.file || '') + (d.size ? ' · ' + fmtSize(d.size) : '') + (d.date ? ' · ' + esc(d.date) : '') + '</span></div>' +
+                           '<div class="da">' + (pdf ? '<a class="hm-mini-btn" href="' + esc(d.viewUrl) + '" target="_blank" rel="noopener"><i class="fas fa-eye"></i> View</a>' : '') +
+                           '<a class="hm-mini-btn" href="' + esc(d.downloadUrl) + '"><i class="fas fa-download"></i> Download</a></div></div>';
+                }).join('') : '<div class="hm-dlg-empty"><i class="far fa-folder-open"></i>No document has been published here yet.</div>';
+                if (home && home.canManage) { var m = $('hmDlgMore'); m.href = (home.manageUrl || '#') + '?tab=documents'; m.innerHTML = '<i class="fas fa-gear"></i> Manage documents'; m.style.display = ''; }
+            }
+
+            load(false);
+            setInterval(function () { if (!document.hidden) load(false); }, 120000);        // quiet refresh every 2 minutes
         })();
     </script>
 }

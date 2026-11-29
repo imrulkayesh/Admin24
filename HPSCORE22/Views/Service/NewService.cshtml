@@ -48,6 +48,21 @@
         .sv-drop.over { border-color: #4f46e5; background: #eef2ff; }
     .sv-img-modal .modal-body { background: #0f172a; display: flex; align-items: center; justify-content: center; min-height: 50vh; padding: 0; }
         .sv-img-modal img { max-width: 100%; max-height: 78vh; object-fit: contain; }
+    .sv-pick { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+        .sv-pick .sv-file { max-width: 360px; }
+        .sv-pick .sv-file::file-selector-button { background: #4f46e5; color: #fff; border: 0; padding: .375rem .9rem; margin-right: .75rem; font-weight: 600; }
+    .sv-pending { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 10px; }
+    .sv-pend { position: relative; border: 1px dashed #a5b4fc; border-radius: 10px; background: #f8faff; overflow: hidden; }
+        .sv-pend img { width: 100%; height: 110px; object-fit: cover; display: block; }
+        .sv-pend .sv-pinfo { padding: 5px 8px; font-size: .74rem; line-height: 1.3; }
+        .sv-pend .sv-pname { font-weight: 600; color: #334155; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .sv-pend .sv-psize { color: #64748b; }
+        .sv-pend .sv-prem {
+            position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border-radius: 50%; border: 0;
+            background: rgba(15, 23, 42, .75); color: #fff; font-size: .75rem; display: flex; align-items: center; justify-content: center; cursor: pointer;
+        }
+        .sv-pend .sv-ptag { position: absolute; left: 6px; top: 6px; background: #f59e0b; color: #fff; font-size: .66rem; font-weight: 700; padding: 2px 6px; border-radius: 6px; }
+    .sv-pending-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
     @@media (max-width: 575.98px) { .sv-gallery { grid-template-columns: repeat(3, 1fr); gap: 6px; } }
     @@media (max-width: 767px) {
         .sv-items thead { display: none; }
@@ -143,16 +158,30 @@
             <!-- service images (SC_SERVICEIMAGE) -->
             <div class="sv-box mb-3" id="images">
                 <h6><i class="fas fa-images me-2"></i>Images <span class="badge bg-secondary" id="imgCount">0</span> <span class="small text-muted fw-normal">(photos of the problem, the machine...)</span></h6>
-                @if (Model.AttachmentsEnabled)
+                @if (!Model.AttachmentsEnabled)
                 {
-                    <div class="sv-drop mb-2" id="imgDrop">
-                        <input type="file" id="imgFiles" class="form-control" accept="image/jpeg,image/png,image/gif,image/webp,image/bmp" multiple style="max-width:340px" />
-                        <button type="button" class="btn btn-primary btn-sm" id="btnImgUpload"><i class="fas fa-cloud-arrow-up me-1"></i>Upload</button>
-                        <span class="small text-muted">JPG, PNG, GIF, WEBP or BMP &middot; up to 10 MB each &middot; at most 20 per request. You can also drop images here.</span>
+                    <div class="alert alert-warning py-2 small mb-2"><i class="fas fa-triangle-exclamation me-1"></i>Image storage is not available on this server (the attachment folder cannot be used). Please contact Admin.</div>
+                }
+                else
+                {
+                    <div class="sv-drop mb-1" id="imgDrop">
+                        <div class="sv-pick">
+                            <label for="imgFiles" class="form-label fw-semibold mb-0"><i class="fas fa-image me-1"></i>Choose Image</label>
+                            <input type="file" id="imgFiles" class="form-control sv-file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple />
+                            <span class="small text-muted">JPG, JPEG, PNG or WEBP &middot; max 10 MB each &middot; up to 20 per request &middot; or drop images here</span>
+                        </div>
+                    </div>
+                    <div class="sv-pending" id="imgPending"></div>
+                    <div class="sv-pending-bar" id="imgPendingBar" style="display:none">
+                        <span class="badge bg-warning text-dark" id="imgPendingCount"></span>
+                        <button type="button" class="btn btn-primary btn-sm" id="btnImgUpload"><i class="fas fa-cloud-arrow-up me-1"></i>Upload now</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="btnImgClear"><i class="fas fa-xmark me-1"></i>Clear selection</button>
+                        <span class="small text-muted" id="imgPendingHint"><i class="fas fa-circle-info me-1"></i>The selected images are uploaded with the request when you press <b>Save</b>.</span>
                     </div>
                 }
+                <div class="small fw-semibold text-muted mt-3 mb-2" id="imgSavedTitle" style="display:none">Saved images</div>
                 <div class="sv-gallery" id="imgGallery"></div>
-                <div class="text-muted small" id="noImages">No image.</div>
+                <div class="text-muted small" id="noImages">No image saved yet.</div>
             </div>
 
             <div class="d-flex gap-2">
@@ -279,71 +308,139 @@
                     .finally(function () { btn.disabled = false; btn.innerHTML = html; });
             });
 
-            /* ===== service images ===== */
-            (function () {
+            /* ===== service images: choose -> preview -> upload (New Service: also on Save) ===== */
+            var svImages = (function () {
                 var requestId = '@Model.RequestId', canAdd = @(Model.AttachmentsEnabled ? "true" : "false");
                 var images = @Json.Serialize(initImages);
+                var MAX_BYTES = 10 * 1024 * 1024, MAX_PER_REQUEST = 20, MAX_PER_UPLOAD = 10;
+                var OK_EXT = ['jpg', 'jpeg', 'png', 'webp'], OK_MIME = ['image/jpeg', 'image/png', 'image/webp'];
                 var U = { upload: '@Url.Action("UploadImages", "Service")', del: '@Url.Action("DeleteImage", "Service")' };
-                var g = document.getElementById('imgGallery');
+                var pending = [];      // { file, url }
+                var byId = function (x) { return document.getElementById(x); };
+                var g = byId('imgGallery');
                 function token() { return document.querySelector('input[name="__RequestVerificationToken"]').value; }
-                function draw() {
-                    document.getElementById('imgCount').textContent = images.length;
-                    document.getElementById('noImages').style.display = images.length ? 'none' : '';
+                function size(b) { return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; }
+
+                function drawSaved() {
+                    byId('imgCount').textContent = images.length;
+                    byId('noImages').style.display = images.length || pending.length ? 'none' : '';
+                    byId('imgSavedTitle').style.display = images.length && canAdd ? '' : 'none';
                     g.innerHTML = images.map(function (i) {
                         return '<div class="sv-thumb" data-id="' + i.id + '">' +
                             '<img src="' + SD.esc(i.url) + '" alt="' + SD.esc(i.name || '') + '" loading="lazy" data-url="' + SD.esc(i.url) + '" data-name="' + SD.esc(i.name || '') + '" />' +
                             (canAdd && i.mine ? '<button type="button" class="sv-del" title="Remove"><i class="fas fa-xmark"></i></button>' : '') +
-                            '<div class="sv-cap" title="' + SD.esc((i.by || '') + ' ' + (i.date || '')) + '">' + SD.esc(i.by || '') + '</div></div>';
+                            '<div class="sv-cap" title="' + SD.esc((i.by || '') + ' ' + (i.date || '')) + '">' + SD.esc(i.name || '') + '</div></div>';
                     }).join('');
                 }
-                draw();
+                function drawPending() {
+                    if (!canAdd) return;
+                    byId('imgPending').innerHTML = pending.map(function (p, i) {
+                        return '<div class="sv-pend" data-i="' + i + '"><span class="sv-ptag">Not uploaded</span>' +
+                            '<img src="' + p.url + '" alt="" />' +
+                            '<button type="button" class="sv-prem" title="Remove from selection"><i class="fas fa-xmark"></i></button>' +
+                            '<div class="sv-pinfo"><div class="sv-pname" title="' + SD.esc(p.file.name) + '">' + SD.esc(p.file.name) + '</div>' +
+                            '<div class="sv-psize">' + size(p.file.size) + '</div></div></div>';
+                    }).join('');
+                    byId('imgPendingBar').style.display = pending.length ? '' : 'none';
+                    byId('imgPendingCount').textContent = pending.length + ' selected';
+                    byId('noImages').style.display = images.length || pending.length ? 'none' : '';
+                }
+                drawSaved();
 
-                // preview (Bootstrap modal of the layout)
+                // preview of saved images + remove
                 g.addEventListener('click', function (e) {
                     var del = e.target.closest('.sv-del');
                     if (del) {
                         var id = del.closest('.sv-thumb').dataset.id;
                         SD.confirm({ title: 'Remove this image?', tone: 'danger', icon: 'fa-trash', yesText: 'Remove',
                                      run: function () { return SD.post(U.del, { id: id }); } })
-                          .then(function (res) { if (res && res.success) { images = res.images; draw(); SD.toast(res.message); } });
+                          .then(function (res) { if (res && res.success) { images = res.images; drawSaved(); SD.toast(res.message); } });
                         return;
                     }
                     var img = e.target.closest('img'); if (!img) return;
-                    document.getElementById('imgModalImg').src = img.dataset.url;
-                    document.getElementById('imgModalTitle').textContent = img.dataset.name;
-                    document.getElementById('imgModalOpen').href = img.dataset.url;
-                    bootstrap.Modal.getOrCreateInstance(document.getElementById('imgModal')).show();
+                    byId('imgModalImg').src = img.dataset.url;
+                    byId('imgModalTitle').textContent = img.dataset.name;
+                    byId('imgModalOpen').href = img.dataset.url;
+                    bootstrap.Modal.getOrCreateInstance(byId('imgModal')).show();
                 });
 
-                if (!canAdd) return;
-                var input = document.getElementById('imgFiles'), btn = document.getElementById('btnImgUpload'), drop = document.getElementById('imgDrop');
-                function upload(fileList) {
-                    var files = Array.prototype.slice.call(fileList || []);
-                    if (!files.length) { SD.toast('Choose at least one image.', true); return; }
-                    var fd = new FormData();
-                    fd.append('requestId', requestId);
-                    files.forEach(function (f) { fd.append('files', f); });
-                    fd.append('__RequestVerificationToken', token());
-                    var html = btn.innerHTML; SD.lock(btn, 'Uploading...');
-                    fetch(U.upload, { method: 'POST', credentials: 'same-origin', body: fd })
-                        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
-                        .then(function (res) { if (res.images) { images = res.images; draw(); } SD.toast(res.message, !res.success); if (res.success) input.value = ''; })
-                        .catch(function (err) { SD.toast(String(err.message) === '413' ? 'The images are too big.' : 'Upload failed. Please try again.', true); })
-                        .finally(function () { btn.disabled = false; btn.innerHTML = html; });
+                if (!canAdd) return { pendingCount: function () { return 0; }, uploadPending: function () { return Promise.resolve(true); } };
+
+                // choose / drop: check type + size, show preview, file name and size
+                function addFiles(list) {
+                    var errors = [];
+                    Array.prototype.forEach.call(list || [], function (f) {
+                        var ext = (f.name.split('.').pop() || '').toLowerCase();
+                        if (OK_EXT.indexOf(ext) < 0 || (f.type && OK_MIME.indexOf(f.type) < 0)) { errors.push(f.name + ': only JPG, JPEG, PNG or WEBP.'); return; }
+                        if (f.size > MAX_BYTES) { errors.push(f.name + ': ' + size(f.size) + ' is more than 10 MB.'); return; }
+                        if (f.size === 0) { errors.push(f.name + ': the file is empty.'); return; }
+                        if (images.length + pending.length >= MAX_PER_REQUEST) { errors.push(f.name + ': a request can have at most ' + MAX_PER_REQUEST + ' images.'); return; }
+                        if (pending.some(function (p) { return p.file.name === f.name && p.file.size === f.size; })) return;    // same file twice
+                        pending.push({ file: f, url: URL.createObjectURL(f) });
+                    });
+                    if (errors.length) SD.toast(errors.join(' '), true);
+                    drawPending();
                 }
-                btn.addEventListener('click', function () { upload(input.files); });
+                function clearPending() { pending.forEach(function (p) { URL.revokeObjectURL(p.url); }); pending = []; drawPending(); }
+
+                var input = byId('imgFiles'), drop = byId('imgDrop');
+                input.addEventListener('change', function () { addFiles(input.files); input.value = ''; });
                 ['dragenter', 'dragover'].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add('over'); }); });
                 ['dragleave', 'drop'].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove('over'); }); });
-                drop.addEventListener('drop', function (e) { upload(e.dataTransfer.files); });
+                drop.addEventListener('drop', function (e) { addFiles(e.dataTransfer.files); });
+                byId('imgPending').addEventListener('click', function (e) {
+                    var b = e.target.closest('.sv-prem'); if (!b) return;
+                    var i = +b.closest('.sv-pend').dataset.i;
+                    URL.revokeObjectURL(pending[i].url); pending.splice(i, 1); drawPending();
+                });
+                byId('btnImgClear').addEventListener('click', clearPending);
+
+                // upload the selection (in batches of 10); resolves true when everything was saved
+                function uploadPending() {
+                    if (!pending.length) return Promise.resolve(true);
+                    var btn = byId('btnImgUpload'), html = btn.innerHTML; SD.lock(btn, 'Uploading...');
+                    // batches of max 10 files and max 25 MB (IIS / Kestrel refuse bigger requests by default)
+                    var batch = [], total = 0;
+                    for (var k = 0; k < pending.length && batch.length < MAX_PER_UPLOAD; k++) {
+                        if (batch.length && total + pending[k].file.size > 25 * 1024 * 1024) break;
+                        batch.push(pending[k]); total += pending[k].file.size;
+                    }
+                    var fd = new FormData();
+                    fd.append('requestId', requestId);
+                    batch.forEach(function (p) { fd.append('files', p.file, p.file.name); });
+                    fd.append('__RequestVerificationToken', token());
+                    return fetch(U.upload, { method: 'POST', credentials: 'same-origin', body: fd })
+                        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+                        .then(function (res) {
+                            if (res.images) { images = res.images; drawSaved(); }
+                            if (!res.success) { SD.toast(res.message, true); return false; }
+                            batch.forEach(function (p) { URL.revokeObjectURL(p.url); });
+                            pending = pending.slice(batch.length); drawPending();
+                            if (res.message.indexOf(':') > 0) SD.toast(res.message, true);     // some files were refused
+                            return pending.length ? uploadPending() : true;
+                        })
+                        .catch(function (err) { SD.toast(String(err.message) === '413' ? 'The images are too big.' : 'Image upload failed. Please try again.', true); return false; })
+                        .finally(function () { btn.disabled = false; btn.innerHTML = html; });
+                }
+                byId('btnImgUpload').addEventListener('click', function () { uploadPending().then(function (ok) { if (ok) SD.toast('Images uploaded.'); }); });
+
+                return { pendingCount: function () { return pending.length; }, uploadPending: uploadPending };
             })();
 
             /* ===== SAVE (old btnSave_Click) ===== */
             byId('btnSave').addEventListener('click', function () {
                 if (byId('sCenter').value === '0') { showMsg('Select Service Center', false); return; }
                 if (byId('sCategory').value === '0') { showMsg('Select Service Category', false); return; }
-                var btn = this, html = btn.innerHTML; SD.lock(btn, 'Saving...');
-                SD.post(U.save, { requestId: requestId, serviceCenterId: byId('sCenter').value, categoryId: byId('sCategory').value, machineId: byId('sMachine').value })
+                var btn = this, html = btn.innerHTML; SD.lock(btn, svImages.pendingCount() ? 'Uploading images...' : 'Saving...');
+                // the chosen images are uploaded to this request first; the request is saved only when they are all stored
+                svImages.uploadPending()
+                    .then(function (ok) {
+                        if (!ok) { showMsg('The images could not be uploaded - the request was not saved. Remove the image that failed or try again.', false); return null; }
+                        SD.lock(btn, 'Saving...');
+                        return SD.post(U.save, { requestId: requestId, serviceCenterId: byId('sCenter').value, categoryId: byId('sCategory').value, machineId: byId('sMachine').value });
+                    })
                     .then(function (res) {
+                        if (res === null) { btn.disabled = false; btn.innerHTML = html; return; }
                         if (res.success) {
                             showMsg(res.message, true);
                             setTimeout(function () { location.href = '@Url.Action("NewService", "Service")'; }, 1500);   // new empty draft

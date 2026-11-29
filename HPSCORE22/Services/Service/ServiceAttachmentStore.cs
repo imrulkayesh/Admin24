@@ -3,10 +3,12 @@
 // so attachments made in YA open in Admin24 and the other way round. SC_SERVICEDETAILS.ATTACHMENT keeps only the file name.
 //
 // appsettings.json:  "Service": { "AttachmentFolder": "\\\\server\\share\\YA\\Content\\Attachment\\Service" }
-// Empty / missing folder -> attachments are switched off (upload hidden, download says "not configured").
+// Not set -> <content root>/App_Data/Uploads/Service (created when needed, not a public web folder), so attachments and
+// images always work; set the key to share the folder with YA.
 //
 // Same safety rules as DispatchAttachmentStore: a file never overwrites another file, script / program files are refused,
 // files are only downloaded through a logged-in action (never as public static files).
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.StaticFiles;
 using System.Text;
 
@@ -27,13 +29,27 @@ namespace AlphaCare.Services
         private readonly ILogger<ServiceAttachmentStore> _logger;
         private readonly FileExtensionContentTypeProvider _types = new();
 
-        public ServiceAttachmentStore(IConfiguration config, ILogger<ServiceAttachmentStore> logger)
+        public ServiceAttachmentStore(IConfiguration config, IWebHostEnvironment env, ILogger<ServiceAttachmentStore> logger)
         {
             _logger = logger;
             string? folder = config["Service:AttachmentFolder"];
-            _folder = string.IsNullOrWhiteSpace(folder) ? null : Path.GetFullPath(folder.Trim());
+            // default folder when the key is not set (before: no folder = upload hidden on the pages)
+            string path = string.IsNullOrWhiteSpace(folder)
+                ? Path.Combine(env.ContentRootPath, "App_Data", "Uploads", "Service")
+                : folder.Trim();
+            try
+            {
+                _folder = Path.GetFullPath(path);
+                if (!Directory.Exists(_folder)) Directory.CreateDirectory(_folder);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Service attachment folder {Folder} cannot be used.", path);
+                _folder = null;
+            }
         }
 
+        /// <summary>The folder exists and can be used</summary>
         public bool Enabled => _folder != null;
 
         /// <summary>Saves the upload as "{requestId}_{file name}" (old YA name). Returns the stored file name, or an error text.</summary>
@@ -90,8 +106,7 @@ namespace AlphaCare.Services
         public const long MaxImageBytes = 10L * 1024 * 1024;     // 10 MB per image
         private static readonly Dictionary<string, string> ImageTypes = new(StringComparer.OrdinalIgnoreCase)
         {
-            [".jpg"] = "image/jpeg", [".jpeg"] = "image/jpeg", [".png"] = "image/png", [".gif"] = "image/gif",
-            [".webp"] = "image/webp", [".bmp"] = "image/bmp"
+            [".jpg"] = "image/jpeg", [".jpeg"] = "image/jpeg", [".png"] = "image/png", [".webp"] = "image/webp"
         };
 
         /// <summary>
@@ -104,7 +119,7 @@ namespace AlphaCare.Services
             if (file.Length <= 0) return (null, null, $"{file.FileName}: the file is empty.");
             if (file.Length > MaxImageBytes) return (null, null, $"{file.FileName}: too big (maximum 10 MB).");
             string ext = Path.GetExtension(file.FileName ?? "");
-            if (!ImageTypes.TryGetValue(ext, out var contentType)) return (null, null, $"{file.FileName}: only JPG, PNG, GIF, WEBP or BMP images can be added.");
+            if (!ImageTypes.TryGetValue(ext, out var contentType)) return (null, null, $"{file.FileName}: only JPG, JPEG, PNG or WEBP images can be added.");
             if (!Directory.Exists(_folder)) return (null, null, "The attachment folder cannot be reached. Please contact Admin.");
 
             // the content must really be an image
@@ -130,9 +145,7 @@ namespace AlphaCare.Services
         private static bool LooksLikeImage(byte[] h) =>
             (h[0] == 0xFF && h[1] == 0xD8 && h[2] == 0xFF)                                                    // jpeg
             || (h[0] == 0x89 && h[1] == 0x50 && h[2] == 0x4E && h[3] == 0x47)                                 // png
-            || (h[0] == 0x47 && h[1] == 0x49 && h[2] == 0x46 && h[3] == 0x38)                                 // gif
-            || (h[0] == 0x52 && h[1] == 0x49 && h[2] == 0x46 && h[3] == 0x46 && h[8] == 0x57 && h[9] == 0x45) // webp (RIFF....WEBP)
-            || (h[0] == 0x42 && h[1] == 0x4D);                                                                 // bmp
+            || (h[0] == 0x52 && h[1] == 0x49 && h[2] == 0x46 && h[3] == 0x46 && h[8] == 0x57 && h[9] == 0x45); // webp (RIFF....WEBP)
 
         /// <summary>Full path + content type of a stored attachment, or null when it does not exist in the folder.</summary>
         public (string Path, string ContentType)? Find(string? storedName)

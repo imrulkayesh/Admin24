@@ -103,7 +103,7 @@
                                                             <button type="button" class="sd-btn ok" title="Assign" data-act="assign"><i class="fas fa-user-plus"></i></button>
                                                             break;
                                                         case "change":
-                                                            <button type="button" class="sd-btn" title="Change" data-act="assign"><i class="fas fa-user-pen"></i></button>
+                                                            <button type="button" class="sd-btn" title="Change" data-act="change"><i class="fas fa-user-pen"></i></button>
                                                             break;
                                                         case "forward":
                                                             <button type="button" class="sd-btn" title="Forward" data-act="forward"><i class="fas fa-share"></i></button>
@@ -231,7 +231,7 @@
                         </div>
                         <div class="col-7">
                             <label class="form-label fw-semibold" for="aStartDate">Start Date <span class="text-danger">*</span></label>
-                            <input type="date" id="aStartDate" class="form-control" />
+                            <input type="date" id="aStartDate" class="form-control" value="@DateTime.Today.ToString("yyyy-MM-dd")" />
                         </div>
                         <div class="col-5">
                             <label class="form-label fw-semibold" for="aStartHour">Time</label>
@@ -239,7 +239,7 @@
                         </div>
                         <div class="col-7">
                             <label class="form-label fw-semibold" for="aEndDate">End Date <span class="text-danger">*</span></label>
-                            <input type="date" id="aEndDate" class="form-control" />
+                            <input type="date" id="aEndDate" class="form-control" value="@DateTime.Today.ToString("yyyy-MM-dd")" />
                         </div>
                         <div class="col-5">
                             <label class="form-label fw-semibold" for="aEndHour">Time</label>
@@ -325,6 +325,7 @@
                 forward: '@Url.Action("Forward", "Service")',
                 teams: '@Url.Action("AssignTeams", "Service")',
                 members: '@Url.Action("AssignMembers", "Service")',
+                info: '@Url.Action("AssignmentInfo", "Service")',
                 serviceCenters: '@Url.Action("ServiceCenters", "Service")'
             };
             var byId = function (id) { return document.getElementById(id); };
@@ -352,7 +353,7 @@
             document.querySelectorAll('.sd-btn[data-act]').forEach(function (b) {
                 b.addEventListener('click', function () {
                     var tr = b.closest('tr'), act = b.dataset.act, id = tr.dataset.id;
-                    if (act === 'assign') { openAssign(id, tr.dataset.title); return; }
+                    if (act === 'assign' || act === 'change') { openAssign(id, tr.dataset.title, act === 'change'); return; }
                     if (act === 'forward') { openForward(id, tr.dataset.title); return; }
                     var o = C[act]; if (!o) return;
                     SD.confirm({
@@ -383,13 +384,80 @@
                     .then(function (list) { fill(byId('aMember'), list, '<option value="">-- Select --</option>'); })
                     .catch(function () { SD.toast('Could not load the team members.', true); });
             }
-            function openAssign(id, title) {
+            /* date / hour of the pop-up. The date boxes may be shown by app-standard.js as DD/MM/YYYY (a date picker or a text box):
+               set the value the way the box expects it - the server accepts yyyy-MM-dd and dd/MM/yyyy. */
+            function pad(n) { return (n < 10 ? '0' : '') + n; }
+            function setDate(el, iso) {                     // iso = yyyy-MM-dd
+                if (!el || !iso) return;
+                var p = iso.split('-'), d = new Date(+p[0], +p[1] - 1, +p[2]), dmy = p[2] + '/' + p[1] + '/' + p[0];
+                var J = window.jQuery, $e = J ? J(el) : null, viaPicker = false;
+                // 1. the date picker of app-standard.js, whichever library it is
+                try {
+                    var fp = el._flatpickr || (el.parentElement && el.parentElement._flatpickr);
+                    if (fp) { fp.setDate(d, true); viaPicker = true; }                                             // flatpickr
+                    else if (el.datepicker && typeof el.datepicker.setDate === 'function') { el.datepicker.setDate(d); viaPicker = true; }   // vanillajs-datepicker
+                    else if ($e && $e.data('datepicker') && $e.datepicker) {                                      // jQuery UI / bootstrap-datepicker
+                        try { $e.datepicker('setDate', d); } catch (e1) { $e.datepicker('update', d); }
+                        viaPicker = true;
+                    }
+                    else if ($e && $e.data('daterangepicker')) { $e.data('daterangepicker').setStartDate(d); $e.data('daterangepicker').setEndDate(d); viaPicker = true; }
+                    else if ($e && $e.data('DateTimePicker')) { $e.data('DateTimePicker').date(d); viaPicker = true; }
+                } catch (e) { viaPicker = false; }
+                // 2. the input itself (date input = yyyy-MM-dd, text / hidden = dd/MM/yyyy) - also the value that is posted
+                if (!viaPicker || !el.value) el.value = el.type === 'date' ? iso : dmy;
+                // 3. a visible copy the picker shows next to the hidden original (it is what you see: "DD/MM/YYYY")
+                var box = el.parentElement;
+                if (box) Array.prototype.forEach.call(box.querySelectorAll('input'), function (i) {
+                    if (i === el || /^(hidden|checkbox|radio|button|submit)$/i.test(i.type)) return;
+                    if (/dd.?mm/i.test(i.placeholder || '') || /date|picker|flatpickr/i.test(i.className || '') || i.readOnly)
+                        i.value = i.type === 'date' ? iso : dmy;
+                });
+                // 4. tell listeners (app-standard.js keeps its copy in step on input / change)
+                ['input', 'change'].forEach(function (ev) { el.dispatchEvent(new Event(ev, { bubbles: true })); });
+            }
+            function setHour(el, h) {
+                if (!el || h === null || h === undefined || h === '') return;
+                el.value = String(parseInt(h, 10));
+                if (window.jQuery) window.jQuery(el).trigger('change.select2');
+            }
+            // NEW assignment: start and end = the current date and the current hour (the user can change both)
+            function setNow() {
+                var now = new Date(), iso = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
+                setDate(byId('aStartDate'), iso); setDate(byId('aEndDate'), iso);
+                setHour(byId('aStartHour'), now.getHours()); setHour(byId('aEndHour'), now.getHours());
+            }
+            function selectWhenLoaded(sel, value) {
+                if (value === null || value === undefined || value === '' || value === 0) return false;
+                var ok = Array.prototype.some.call(sel.options, function (o) { return o.value === String(value); });
+                if (ok) { sel.value = String(value); if (window.jQuery) window.jQuery(sel).trigger('change.select2'); }
+                return ok;
+            }
+
+            function openAssign(id, title, isChange) {
                 currentId = id;
                 document.querySelector('#assignModal .am-title').textContent = title;
                 var c = byId('aCenter');
-                if (c.options.length === 2 && c.value === '0') c.selectedIndex = 1;      // only one service center -> pick it
-                loadTeams();
+                setNow();                                               // defaults first (new assignment)
                 bootstrap.Modal.getOrCreateInstance(byId('assignModal')).show();
+
+                if (!isChange) {
+                    if (c.options.length === 2 && c.value === '0') c.selectedIndex = 1;      // only one service center -> pick it
+                    loadTeams();
+                    return;
+                }
+                // CHANGE: show the saved assignment - its dates / hours are kept, not replaced by today
+                getJson(U.info, { id: id }).then(function (x) {
+                    if (!x.success) { SD.toast(x.message, true); loadTeams(); return; }
+                    selectWhenLoaded(c, x.serviceCenterId);
+                    if (x.assigned) {
+                        setDate(byId('aStartDate'), x.startDate); setDate(byId('aEndDate'), x.endDate);
+                        setHour(byId('aStartHour'), x.startHour); setHour(byId('aEndHour'), x.endHour);
+                    }
+                    return loadTeams().then(function () {
+                        if (selectWhenLoaded(byId('aTeam'), x.teamId))
+                            return loadMembers().then(function () { selectWhenLoaded(byId('aMember'), x.memberStaffId); });
+                    });
+                }).catch(function () { SD.toast('Could not load the current assignment.', true); loadTeams(); });
             }
             if (byId('aCenter')) {
                 byId('aCenter').addEventListener('change', loadTeams);

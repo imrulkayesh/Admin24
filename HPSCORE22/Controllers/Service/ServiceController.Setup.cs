@@ -157,7 +157,7 @@ namespace QCMS.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public IActionResult SaveServiceTeam(int id, string? name, int centerId, int serviceCenterId, string? supervisorStaffId)
+        public IActionResult SaveServiceTeam(int id, string? name, int centerId, int serviceCenterId, List<string>? supervisorStaffIds)
         {
             if (!Allowed("Service/ServiceTeam")) return Fail("You are not allowed to change service teams.");
             name = (name ?? "").Trim();
@@ -166,9 +166,18 @@ namespace QCMS.Controllers
             if (!ServiceCenterInCenter(serviceCenterId, centerId)) errors.Add("Select Service Center");
             if (name.Length == 0) errors.Add("Enter Team Name");
             if (name.Length > 100) errors.Add("Team Name is too long (maximum 100 characters).");
-            string staff = FirstPart(supervisorStaffId);
-            var sup = staff.Length > 0 ? _dispatch.GetEmployee(staff) : null;
-            if (sup == null) errors.Add("Enter Supervisor Staff ID (employee).");
+
+            // several supervisors (one-to-many); the first one chosen is the primary supervisor (SC_SERVICETEAM.SUPERVISOR)
+            var ids = PostedSupervisorIds(supervisorStaffIds);
+            if (ids.Count == 0) errors.Add("Select at least one Supervisor.");
+            if (ids.Count > 20) errors.Add("A team can have at most 20 supervisors.");
+            var supervisors = new List<string>();
+            foreach (var sid in ids.Take(20))
+            {
+                var emp = _dispatch.GetEmployee(sid);
+                if (emp == null) { errors.Add($"Supervisor {sid} is not an employee."); continue; }
+                supervisors.Add(emp.STAFFID);
+            }
             if (errors.Count > 0) return Fail(string.Join(" ", errors));
 
             try
@@ -176,16 +185,37 @@ namespace QCMS.Controllers
                 if (_repo.TeamNameExists(name, serviceCenterId, id)) return Fail("This Team name already exists. Please try another.");
                 if (id > 0)
                 {
-                    if (_repo.UpdateTeam(id, name, serviceCenterId, centerId, sup!.STAFFID, StaffId) == 0) return Fail("Team not found. Please reload the page.");
+                    if (_repo.UpdateTeam(id, name, serviceCenterId, centerId, supervisors, StaffId) == 0) return Fail("Team not found. Please reload the page.");
                 }
-                else _repo.InsertTeam(name, serviceCenterId, centerId, sup!.STAFFID, StaffId);
-                return Json(new { success = true, message = id > 0 ? "Team updated." : "Team saved." });
+                else _repo.InsertTeam(name, serviceCenterId, centerId, supervisors, StaffId);
+                return Json(new { success = true, message = (id > 0 ? "Team updated" : "Team saved") + $" with {supervisors.Count} supervisor(s).", supervisors });
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Save service team failed. Id={Id}", id);
-                return Fail("Save failed. Please try again.");
+                _logger.LogError(ex, "Save service team failed. Id={Id} Supervisors={Sups}", id, string.Join(",", supervisors));
+                return Fail("Save failed. " + DbReason(ex));
             }
+        }
+
+        // the supervisor staff ids as posted - bound list (supervisorStaffIds[0], [1] ...) and, as a safety net, the same name
+        // repeated or comma separated in the form. Order kept (first = primary), trimmed, "ID-NAME" text cut to the ID, no doubles.
+        private List<string> PostedSupervisorIds(List<string>? bound)
+        {
+            var raw = new List<string>();
+            if (bound != null) raw.AddRange(bound);
+            if (raw.Count == 0 && Request.HasFormContentType)
+                foreach (var key in Request.Form.Keys.Where(k => k.StartsWith("supervisorStaffIds", StringComparison.OrdinalIgnoreCase)))
+                    foreach (var v in Request.Form[key]) raw.AddRange((v ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries));
+            return raw.Select(FirstPart).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        // first line of the database message (admin setup page - shown so a database problem can be seen and fixed)
+        private static string DbReason(Exception ex)
+        {
+            var e = ex.GetBaseException();
+            string m = (e.Message ?? "").Split('\n')[0].Trim();
+            if (m.Contains("ORA-00942")) m += " - run App_Data/Sql/Service_TeamSupervisors.sql first.";
+            return m.Length > 220 ? m[..220] : m;
         }
 
         // =====================================================================================================

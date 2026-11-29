@@ -7,7 +7,9 @@
 //   * SERVICEID: location number padded to 3 digits for locations 10..99 (old code made 4 digits there - see MIGRATION_SERVICE.md)
 // Workflow (2026-11 change): a new request is approved by the SERVICE CENTER ADMIN (SC_SERVICECENTER.CENTERADMIN of the
 // request's current center - the forwarded-to center when forwarded); the old DP_APPROVER line approval is not used any more.
-// After approval the center admin AND the team supervisors of that center (SC_SERVICETEAM.SUPERVISOR) assign it to a team member.
+// After approval the center admin AND the team supervisors of that center assign it to a team member.
+// Team supervisors (2026-11-25): several per team in SC_SERVICETEAMSUPERVISOR; SC_SERVICETEAM.SUPERVISOR = the primary one.
+// A person is a supervisor of a team when he is in the list OR in the SUPERVISOR column (IsTeamSupervisor).
 // Supervisors are found from SC_SERVICETEAM, not from role numbers. Machine join = LEFT JOIN (a request without machine is listed).
 // NOTE: bind variable names must not be Oracle reserved words (:Date, :Level, :Size, :Start, :Member ... -> ORA-01745)
 using AlphaCare.Interface;
@@ -29,6 +31,10 @@ namespace Admin360.Repositories
             _databaseService = databaseService;
             _logger = logger;
         }
+
+        /// <summary>SQL condition: {param} is a supervisor of team {alias} (supervisor list or the primary SUPERVISOR column)</summary>
+        private static string IsTeamSupervisor(string alias, string param) =>
+            $"({alias}.SUPERVISOR = {param} OR EXISTS (SELECT 1 FROM SC_SERVICETEAMSUPERVISOR TSV WHERE TSV.TEAMID = {alias}.ID AND TSV.STAFFID = {param}))";
 
         // ================================================================ PERMISSION
 
@@ -91,11 +97,11 @@ namespace Admin360.Repositories
         public List<ServiceOption> GetAccessoriesForSupervisor(int categoryId, string staffId)
         {
             using var conn = _databaseService.GetConnection();
-            const string sql = @"
+            string sql = $@"
                 SELECT DISTINCT AC.ID, AC.ACCESSORIESNAME NAME
                   FROM SC_ACCESSORIES AC
                  INNER JOIN SC_SERVICETEAM ST ON ST.SERVICECENTERID = AC.SERVICECENTERID
-                 WHERE AC.CATEGORYID = :Cat AND ST.SUPERVISOR = :StaffId
+                 WHERE AC.CATEGORYID = :Cat AND {IsTeamSupervisor("ST", ":StaffId")}
                  ORDER BY NAME";
             return conn.Query<ServiceOption>(sql, new { Cat = categoryId, StaffId = staffId }).ToList();
         }
@@ -113,10 +119,10 @@ namespace Admin360.Repositories
         public List<ServiceOption> GetServiceCentersForAssign(string staffId)
         {
             using var conn = _databaseService.GetConnection();
-            const string sql = @"
+            string sql = $@"
                 SELECT ID, SERVICECENTERNAME NAME FROM SC_SERVICECENTER
                  WHERE CENTERADMIN = :S1
-                    OR ID IN (SELECT SERVICECENTERID FROM SC_SERVICETEAM WHERE SUPERVISOR = :S2)
+                    OR ID IN (SELECT T.SERVICECENTERID FROM SC_SERVICETEAM T WHERE {IsTeamSupervisor("T", ":S2")})
                  ORDER BY SERVICECENTERNAME";
             return conn.Query<ServiceOption>(sql, new { S1 = staffId, S2 = staffId }).ToList();
         }
@@ -125,16 +131,16 @@ namespace Admin360.Repositories
         public List<ServiceOption> GetTeamsForAssign(int serviceCenterId, string staffId)
         {
             using var conn = _databaseService.GetConnection();
-            const string sql = @"
+            string sql = $@"
                 SELECT T.ID, T.TEAMNAME NAME
                   FROM SC_SERVICETEAM T
                  INNER JOIN SC_SERVICECENTER C ON C.ID = T.SERVICECENTERID
-                 WHERE T.SERVICECENTERID = :Sc AND (C.CENTERADMIN = :S1 OR T.SUPERVISOR = :S2)
+                 WHERE T.SERVICECENTERID = :Sc AND (C.CENTERADMIN = :S1 OR {IsTeamSupervisor("T", ":S2")})
                  ORDER BY T.TEAMNAME";
             return conn.Query<ServiceOption>(sql, new { Sc = serviceCenterId, S1 = staffId, S2 = staffId }).ToList();
         }
 
-        // the active members of the team + its supervisor (only for a team the user may assign to)
+        // the active members of the team + all its supervisors (only for a team the user may assign to)
         public List<ServiceStaffOption> GetMembersForAssign(int serviceCenterId, int teamId, string staffId)
         {
             if (!GetTeamsForAssign(serviceCenterId, staffId).Any(t => t.ID == teamId)) return new List<ServiceStaffOption>();
@@ -146,13 +152,18 @@ namespace Admin360.Repositories
                      INNER JOIN EM_EMPLOYEE E ON E.STAFFID = TM.STAFFID
                      WHERE TM.SERVICECENTERID = :Sc1 AND TM.TEAMID = :Team1 AND NVL(TM.ISACTIVE, 1) = 1
                     UNION
-                    SELECT ST.SUPERVISOR, E.EMPLOYEENAME || ' (Supervisor)', 0
-                      FROM SC_SERVICETEAM ST
-                     INNER JOIN EM_EMPLOYEE E ON E.STAFFID = ST.SUPERVISOR
-                     WHERE ST.SERVICECENTERID = :Sc2 AND ST.ID = :Team2)
+                    SELECT X.STAFFID, E.EMPLOYEENAME || ' (Supervisor)', 0
+                      FROM (SELECT TSV.STAFFID FROM SC_SERVICETEAMSUPERVISOR TSV
+                             INNER JOIN SC_SERVICETEAM ST ON ST.ID = TSV.TEAMID
+                             WHERE ST.SERVICECENTERID = :Sc2 AND ST.ID = :Team2
+                            UNION
+                            SELECT ST.SUPERVISOR FROM SC_SERVICETEAM ST
+                             WHERE ST.SERVICECENTERID = :Sc3 AND ST.ID = :Team3 AND ST.SUPERVISOR IS NOT NULL) X
+                     INNER JOIN EM_EMPLOYEE E ON E.STAFFID = X.STAFFID)
                  ORDER BY ORD, EMPLOYEENAME";
-            var rows = conn.Query<ServiceStaffOption>(sql, new { Sc1 = serviceCenterId, Team1 = teamId, Sc2 = serviceCenterId, Team2 = teamId }).ToList();
-            // a supervisor who is also a team member is listed once
+            var rows = conn.Query<ServiceStaffOption>(sql, new { Sc1 = serviceCenterId, Team1 = teamId, Sc2 = serviceCenterId, Team2 = teamId,
+                                                                 Sc3 = serviceCenterId, Team3 = teamId }).ToList();
+            // a supervisor who is also a team member is listed once (as supervisor: ORD 0 comes first)
             return rows.GroupBy(r => r.STAFFID).Select(g => g.First()).ToList();
         }
 
@@ -215,8 +226,8 @@ namespace Admin360.Repositories
         // the center that handles the request now: the forwarded-to center, else the chosen one
         private const string CurCenter = "CASE WHEN NVL(S.FRDSERVICECENTERID, 0) > 0 THEN S.FRDSERVICECENTERID ELSE S.SERVICECENTERID END";
         // the user is the admin of that center or supervises one of its teams
-        private const string IsManager = @"(SC.CENTERADMIN = :S1
-                 OR EXISTS (SELECT 1 FROM SC_SERVICETEAM MT WHERE MT.SERVICECENTERID = SC.ID AND MT.SUPERVISOR = :S2))";
+        private static readonly string IsManager = $@"(SC.CENTERADMIN = :S1
+                 OR EXISTS (SELECT 1 FROM SC_SERVICETEAM MT WHERE MT.SERVICECENTERID = SC.ID AND {IsTeamSupervisor("MT", ":S2")}))";
 
         /// <summary>The SQL of one list (without ORDER BY) + its parameters.</summary>
         private static (string Sql, DynamicParameters Args) ListQuery(ServiceList list, string staffId, int roleId)
@@ -267,7 +278,7 @@ namespace Admin360.Repositories
                          INNER JOIN BS_BUSINESSCENTER BSC ON BSC.ID = ST.BUSINESSCENTERID
                         {MachineJoin}
                          WHERE S.STATUS IN (1, 2, 3, 4) AND S.ISAPPROVED = 1 AND S.ISOPEN = 0
-                           AND (SC.CENTERADMIN = :S1 OR ST.SUPERVISOR = :S2)";
+                           AND (SC.CENTERADMIN = :S1 OR {IsTeamSupervisor("ST", ":S2")})";
                     break;
 
                 // ---------- old GetInstantServicestoApprove
@@ -316,7 +327,7 @@ namespace Admin360.Repositories
                     sql = $@"
                         SELECT {ReqCols}, BSC.CENTERCODE SERVICECENTERLOCATION {ServicemanCols} {MachineCol}
                         {FromReq} {AssignJoin("SERVICECENTERID")} {MachineLeft}
-                         WHERE S.STATUS IN (1, 4) AND SA.ISACTIVE = 1 AND S.ISAPPROVED = 1 AND S.ISOPEN = 0 AND ST.SUPERVISOR = :S1";
+                         WHERE S.STATUS IN (1, 4) AND SA.ISACTIVE = 1 AND S.ISAPPROVED = 1 AND S.ISOPEN = 0 AND {IsTeamSupervisor("ST", ":S1")}";
                     break;
 
                 default:
@@ -633,14 +644,14 @@ namespace Admin360.Repositories
         {
             if (requestId <= 0 || string.IsNullOrWhiteSpace(staffId)) return false;
             using var conn = _databaseService.GetConnection();
-            const string sql = @"
+            string sql = $@"
                 SELECT COUNT(1) FROM SC_SERVICEREQUEST S
                  WHERE S.ID = :Id AND S.ISOPEN = 0
                    AND (S.FROMSTAFFID = :S1 OR S.CREATEDBY = :S2 OR S.APPROVERID = :S3
                         OR EXISTS (SELECT 1 FROM SC_SERVICECENTER C
                                     WHERE C.ID IN (S.SERVICECENTERID, S.FRDSERVICECENTERID) AND C.CENTERADMIN = :S4)
                         OR EXISTS (SELECT 1 FROM SC_SERVICETEAM T
-                                    WHERE T.SERVICECENTERID IN (S.SERVICECENTERID, S.FRDSERVICECENTERID) AND T.SUPERVISOR = :S5)
+                                    WHERE T.SERVICECENTERID IN (S.SERVICECENTERID, S.FRDSERVICECENTERID) AND {IsTeamSupervisor("T", ":S5")})
                         OR EXISTS (SELECT 1 FROM SC_SERVICEASSIGN A WHERE A.REQUESTID = S.ID AND A.TEAMMEMBERID = :S6))";
             return conn.ExecuteScalar<int>(sql, new { Id = requestId, S1 = staffId, S2 = staffId, S3 = staffId, S4 = staffId, S5 = staffId, S6 = staffId }) > 0;
         }

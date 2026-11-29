@@ -141,7 +141,7 @@ namespace QCMS.Controllers
 
                 // "~/Meeting/List" -> real url (works under an IIS virtual directory too)
                 string R(string? u) => string.IsNullOrEmpty(u) ? "#" : u.StartsWith("~") ? Url.Content(u) : Href(u);
-                data.Stats.ForEach(s => s.Url = R(s.Url));
+                data.Stats.ForEach(s => { s.Url = R(s.Url); if (!string.IsNullOrEmpty(s.DetailUrl)) s.DetailUrl = R(s.DetailUrl); });
                 data.Recent.ForEach(r => r.Url = R(r.Url));
                 data.Actions.ForEach(a => a.Url = R(a.Url));
 

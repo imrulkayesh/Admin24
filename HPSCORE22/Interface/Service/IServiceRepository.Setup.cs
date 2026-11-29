@@ -27,8 +27,10 @@ namespace AlphaCare.Interface
         /// <summary>Old GetByServiceCenterIdOld (team drop down of Add Team Member)</summary>
         List<ServiceOption> GetTeamOptions(int serviceCenterId);
         bool TeamNameExists(string name, int serviceCenterId, int exceptId);
-        int InsertTeam(string name, int serviceCenterId, int businessCenterId, string supervisorStaffId, string staffId);
-        int UpdateTeam(int id, string name, int serviceCenterId, int businessCenterId, string supervisorStaffId, string staffId);
+        /// <summary>New team + its supervisors (first = primary, written to SC_SERVICETEAM.SUPERVISOR); one transaction</summary>
+        int InsertTeam(string name, int serviceCenterId, int businessCenterId, List<string> supervisorStaffIds, string staffId);
+        /// <summary>Team + its supervisor list replaced (first = primary); one transaction. 0 = team not found</summary>
+        int UpdateTeam(int id, string name, int serviceCenterId, int businessCenterId, List<string> supervisorStaffIds, string staffId);
 
         // ---------- team member (SC_TEAMMEMBER) ----------
         /// <summary>Old GetAllTeamMemberOld(teamId)</summary>

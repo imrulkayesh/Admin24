@@ -1,0 +1,313 @@
+@* Views/HomeDashboard/Manage.cshtml - Home dashboard setup (menu "HomeDashboard/Manage").
+   Notices / Events / Documents: Create, Edit, Delete (soft), Publish / Unpublish. Only published items are shown on the home page.
+   Documents: PDF / Word only, max 20 MB (checked in the browser and on the server). *@
+@using AlphaCare.Models
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    ViewData["Title"] = "Home Dashboard Setup";
+    var notices = (List<HmNotice>)ViewBag.Notices;
+    var events = (List<HmEvent>)ViewBag.Events;
+    var docs = (List<HmDocument>)ViewBag.Documents;
+    string tab = (string?)ViewBag.Tab ?? "notices";
+    bool filesEnabled = (bool)ViewBag.FilesEnabled;
+    string Size(long? b) => b == null ? "-" : b >= 1048576 ? (b.Value / 1048576.0).ToString("0.0") + " MB" : Math.Max(1, b.Value / 1024) + " KB";
+}
+
+<style>
+    .hb-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+        .hb-tabs button { border: 1px solid #e2e8f0; background: #fff; border-radius: 999px; padding: 7px 16px; font-weight: 600; color: #475569; cursor: pointer; }
+            .hb-tabs button.on { background: #4f46e5; border-color: #4f46e5; color: #fff; box-shadow: 0 6px 14px -8px #4f46e5; }
+            .hb-tabs .cnt { margin-left: 6px; font-size: .72rem; opacity: .8; }
+    .hb-pane { display: none; }
+        .hb-pane.on { display: block; animation: hbIn .25s ease both; }
+    @@keyframes hbIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+    .hb-form { border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; background: #fbfcff; margin-bottom: 14px; }
+        .hb-form h6 { font-weight: 700; color: #334155; margin-bottom: 10px; }
+    .hb-pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: .72rem; font-weight: 700; white-space: nowrap; }
+        .hb-pill.pub { background: #dcfce7; color: #15803d; }
+        .hb-pill.draft { background: #f1f5f9; color: #64748b; }
+        .hb-pill.High { background: #fee2e2; color: #b91c1c; }
+        .hb-pill.Medium { background: #fef3c7; color: #b45309; }
+        .hb-pill.Low { background: #d1fae5; color: #047857; }
+    .hb-actions { display: flex; gap: 6px; justify-content: center; flex-wrap: nowrap; }
+    .hb-color { width: 46px; height: 38px; padding: 3px; }
+    .hb-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+    .hb-wrap { overflow: auto; max-height: 60vh; border: 1px solid #e2e8f0; border-radius: 10px; }
+        .hb-wrap table { margin: 0; min-width: 760px; }
+        .hb-wrap thead th { position: sticky; top: 0; background: #f8fafc; z-index: 1; font-size: .78rem; text-transform: uppercase; color: #475569; white-space: nowrap; }
+</style>
+
+<div class="sd-page" data-smart-page>
+    <div class="card shadow-sm border-0">
+        <div class="sd-head">
+            <h5 class="mb-0"><i class="fas fa-bullhorn me-2"></i>Home Dashboard Setup</h5>
+            <a class="btn btn-sm btn-light" href="@Url.Action("Index", "Home")"><i class="fas fa-house me-1"></i>Home</a>
+        </div>
+        <div class="card-body">
+            @Html.AntiForgeryToken()
+            <div class="hb-tabs" role="tablist">
+                <button type="button" data-tab="notices" class="@(tab == "notices" ? "on" : "")"><i class="fas fa-bullhorn me-1"></i>Notice Board<span class="cnt">@notices.Count</span></button>
+                <button type="button" data-tab="events" class="@(tab == "events" ? "on" : "")"><i class="fas fa-calendar-days me-1"></i>Upcoming Events<span class="cnt">@events.Count</span></button>
+                <button type="button" data-tab="documents" class="@(tab == "documents" ? "on" : "")"><i class="fas fa-file-lines me-1"></i>Documents<span class="cnt">@docs.Count</span></button>
+            </div>
+
+            <!-- ============================== NOTICES ============================== -->
+            <div class="hb-pane @(tab == "notices" ? "on" : "")" id="pane-notices">
+                <form class="hb-form row g-2" id="fmNotice" autocomplete="off">
+                    <h6 class="col-12" id="nHead"><i class="fas fa-plus me-1"></i>New Notice</h6>
+                    <input type="hidden" id="nId" value="0" />
+                    <div class="col-md-6"><label class="form-label fw-semibold" for="nTitle">Title <span class="text-danger">*</span></label><input id="nTitle" class="form-control" maxlength="200" /></div>
+                    <div class="col-6 col-md-2"><label class="form-label fw-semibold" for="nPri">Priority <span class="text-danger">*</span></label>
+                        <select id="nPri" class="form-select"><option>High</option><option selected>Medium</option><option>Low</option></select></div>
+                    <div class="col-6 col-md-4"><label class="form-label fw-semibold" for="nDept">Department</label><input id="nDept" class="form-control" maxlength="100" placeholder="e.g. HR, Admin" /></div>
+                    <div class="col-12"><label class="form-label fw-semibold" for="nBody">Notice text</label><textarea id="nBody" class="form-control" rows="3" maxlength="2000"></textarea></div>
+                    <div class="col-6 col-md-3"><label class="form-label fw-semibold" for="nDate">Notice Date <span class="text-danger">*</span></label><input type="date" id="nDate" class="form-control" value="@DateTime.Today.ToString("yyyy-MM-dd")" /></div>
+                    <div class="col-6 col-md-3"><label class="form-label fw-semibold" for="nExp">Show until</label><input type="date" id="nExp" class="form-control" /></div>
+                    <div class="col-md-3 d-flex align-items-end"><div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="nPub" checked /><label class="form-check-label fw-semibold" for="nPub">Publish on the home page</label></div></div>
+                    <div class="col-md-3 d-flex align-items-end gap-2">
+                        <button type="submit" class="btn btn-primary"><i class="fas fa-floppy-disk me-1"></i><span class="lbl">Save</span></button>
+                        <button type="button" class="btn btn-outline-secondary" data-reset="notice">Clear</button>
+                    </div>
+                </form>
+                <div class="hb-wrap">
+                    <table class="table table-hover align-middle">
+                        <thead><tr><th>Title</th><th>Priority</th><th>Department</th><th>Date</th><th>Show until</th><th>Status</th><th class="text-center">Action</th></tr></thead>
+                        <tbody>
+                            @foreach (var n in notices)
+                            {
+                                <tr data-id="@n.ID" data-title="@n.TITLE" data-body="@n.BODY" data-pri="@n.PRIORITY" data-dept="@n.DEPARTMENT"
+                                    data-date="@(n.NOTICEDATE?.ToString("yyyy-MM-dd"))" data-exp="@(n.EXPIRYDATE?.ToString("yyyy-MM-dd"))" data-pub="@n.ISPUBLISHED">
+                                    <td><b>@n.TITLE</b><div class="small text-muted text-truncate" style="max-width:320px">@n.BODY</div></td>
+                                    <td><span class="hb-pill @n.PRIORITY">@n.PRIORITY</span></td>
+                                    <td>@(string.IsNullOrWhiteSpace(n.DEPARTMENT) ? "-" : n.DEPARTMENT)</td>
+                                    <td class="text-nowrap">@(n.NOTICEDATE?.ToString("dd/MM/yyyy"))</td>
+                                    <td class="text-nowrap">@(n.EXPIRYDATE?.ToString("dd/MM/yyyy") ?? "-")</td>
+                                    <td>@if (n.ISPUBLISHED == 1) { <span class="hb-pill pub">Published</span> } else { <span class="hb-pill draft">Draft</span> }</td>
+                                    <td><div class="hb-actions">
+                                        <button type="button" class="btn btn-sm btn-outline-primary" data-act="edit-notice" title="Edit"><i class="fas fa-pen"></i></button>
+                                        <button type="button" class="btn btn-sm @(n.ISPUBLISHED == 1 ? "btn-outline-secondary" : "btn-outline-success")" data-act="pub-notice" title="@(n.ISPUBLISHED == 1 ? "Unpublish" : "Publish")"><i class="fas @(n.ISPUBLISHED == 1 ? "fa-eye-slash" : "fa-bullhorn")"></i></button>
+                                        <button type="button" class="btn btn-sm btn-outline-danger" data-act="del-notice" title="Delete"><i class="fas fa-trash"></i></button>
+                                    </div></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                    @if (notices.Count == 0) { <div class="text-muted text-center py-4"><i class="far fa-bell-slash me-1"></i>No notice yet.</div> }
+                </div>
+            </div>
+
+            <!-- ============================== EVENTS ============================== -->
+            <div class="hb-pane @(tab == "events" ? "on" : "")" id="pane-events">
+                <form class="hb-form row g-2" id="fmEvent" autocomplete="off">
+                    <h6 class="col-12" id="eHead"><i class="fas fa-plus me-1"></i>New Event</h6>
+                    <input type="hidden" id="eId" value="0" />
+                    <div class="col-md-5"><label class="form-label fw-semibold" for="eTitle">Title <span class="text-danger">*</span></label><input id="eTitle" class="form-control" maxlength="200" /></div>
+                    <div class="col-md-3"><label class="form-label fw-semibold" for="eDate">Date &amp; Time <span class="text-danger">*</span></label><input type="datetime-local" id="eDate" class="form-control" /></div>
+                    <div class="col-md-4"><label class="form-label fw-semibold" for="eLoc">Location</label><input id="eLoc" class="form-control" maxlength="200" /></div>
+                    <div class="col-12"><label class="form-label fw-semibold" for="eDesc">Details</label><textarea id="eDesc" class="form-control" rows="2" maxlength="2000"></textarea></div>
+                    <div class="col-6 col-md-2"><label class="form-label fw-semibold" for="eAtt">Attendees</label><input id="eAtt" class="form-control" inputmode="numeric" /></div>
+                    <div class="col-6 col-md-2"><label class="form-label fw-semibold" for="eCol">Colour</label><input type="color" id="eCol" class="form-control hb-color" value="#4f46e5" /></div>
+                    <div class="col-md-4 d-flex align-items-end"><div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="ePub" checked /><label class="form-check-label fw-semibold" for="ePub">Publish on the home page</label></div></div>
+                    <div class="col-md-4 d-flex align-items-end gap-2">
+                        <button type="submit" class="btn btn-primary"><i class="fas fa-floppy-disk me-1"></i><span class="lbl">Save</span></button>
+                        <button type="button" class="btn btn-outline-secondary" data-reset="event">Clear</button>
+                    </div>
+                </form>
+                <div class="hb-wrap">
+                    <table class="table table-hover align-middle">
+                        <thead><tr><th>Title</th><th>Date &amp; Time</th><th>Location</th><th>Attendees</th><th>Status</th><th class="text-center">Action</th></tr></thead>
+                        <tbody>
+                            @foreach (var e in events)
+                            {
+                                <tr data-id="@e.ID" data-title="@e.TITLE" data-desc="@e.DESCRIPTION" data-date="@(e.EVENTDATE?.ToString("yyyy-MM-ddTHH:mm"))"
+                                    data-loc="@e.LOCATION" data-att="@e.ATTENDEES" data-col="@e.COLOR" data-pub="@e.ISPUBLISHED">
+                                    <td><span class="hb-dot" style="background:@(System.Text.RegularExpressions.Regex.IsMatch(e.COLOR ?? "", "^#[0-9a-fA-F]{6}$") ? e.COLOR : "#4f46e5")"></span><b>@e.TITLE</b></td>
+                                    <td class="text-nowrap">@(e.EVENTDATE?.ToString("dd/MM/yyyy hh:mm tt"))@if (e.EVENTDATE < DateTime.Now) { <span class="hb-pill draft ms-1">Past</span> }</td>
+                                    <td>@(string.IsNullOrWhiteSpace(e.LOCATION) ? "-" : e.LOCATION)</td>
+                                    <td>@(e.ATTENDEES?.ToString() ?? "-")</td>
+                                    <td>@if (e.ISPUBLISHED == 1) { <span class="hb-pill pub">Published</span> } else { <span class="hb-pill draft">Draft</span> }</td>
+                                    <td><div class="hb-actions">
+                                        <button type="button" class="btn btn-sm btn-outline-primary" data-act="edit-event" title="Edit"><i class="fas fa-pen"></i></button>
+                                        <button type="button" class="btn btn-sm @(e.ISPUBLISHED == 1 ? "btn-outline-secondary" : "btn-outline-success")" data-act="pub-event" title="@(e.ISPUBLISHED == 1 ? "Unpublish" : "Publish")"><i class="fas @(e.ISPUBLISHED == 1 ? "fa-eye-slash" : "fa-bullhorn")"></i></button>
+                                        <button type="button" class="btn btn-sm btn-outline-danger" data-act="del-event" title="Delete"><i class="fas fa-trash"></i></button>
+                                    </div></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                    @if (events.Count == 0) { <div class="text-muted text-center py-4"><i class="far fa-calendar-xmark me-1"></i>No event yet.</div> }
+                </div>
+            </div>
+
+            <!-- ============================== DOCUMENTS ============================== -->
+            <div class="hb-pane @(tab == "documents" ? "on" : "")" id="pane-documents">
+                @if (!filesEnabled)
+                {
+                    <div class="alert alert-warning py-2"><i class="fas fa-triangle-exclamation me-1"></i>Document storage is not available on this server (the document folder cannot be used).</div>
+                }
+                <form class="hb-form row g-2" id="fmDoc" autocomplete="off">
+                    <h6 class="col-12" id="dHead"><i class="fas fa-upload me-1"></i>Upload Document</h6>
+                    <input type="hidden" id="dId" value="0" />
+                    <div class="col-md-3"><label class="form-label fw-semibold" for="dCat">Section <span class="text-danger">*</span></label>
+                        <select id="dCat" class="form-select">
+                            @foreach (var c in HmCategories.All)
+                            {
+                                <option value="@c.Key">@c.Name</option>
+                            }
+                        </select></div>
+                    <div class="col-md-4"><label class="form-label fw-semibold" for="dTitle">Title <span class="text-danger">*</span></label><input id="dTitle" class="form-control" maxlength="200" placeholder="e.g. Holiday List 2027" /></div>
+                    <div class="col-md-5" id="dFileBox"><label class="form-label fw-semibold" for="dFile">File (PDF / Word, max 20 MB) <span class="text-danger">*</span></label>
+                        <input type="file" id="dFile" class="form-control" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" /></div>
+                    <div class="col-md-4 d-flex align-items-end" id="dPubBox"><div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="dPub" checked /><label class="form-check-label fw-semibold" for="dPub">Publish now</label></div></div>
+                    <div class="col-md-8 d-flex align-items-end gap-2 justify-content-md-end">
+                        <button type="submit" class="btn btn-primary" @(filesEnabled ? "" : "disabled")><i class="fas fa-cloud-arrow-up me-1"></i><span class="lbl">Upload</span></button>
+                        <button type="button" class="btn btn-outline-secondary" data-reset="doc">Clear</button>
+                    </div>
+                </form>
+                <div class="hb-wrap">
+                    <table class="table table-hover align-middle">
+                        <thead><tr><th>Section</th><th>Title</th><th>File</th><th>Size</th><th>Uploaded</th><th>Status</th><th class="text-center">Action</th></tr></thead>
+                        <tbody>
+                            @foreach (var d in docs)
+                            {
+                                <tr data-id="@d.ID" data-cat="@d.CATEGORY" data-title="@d.TITLE" data-pub="@d.ISPUBLISHED">
+                                    <td>@HmCategories.NameOf(d.CATEGORY)</td>
+                                    <td><b>@d.TITLE</b></td>
+                                    <td><a href="@Url.Action("Document", "HomeDashboard", new { id = d.ID })" target="_blank" rel="noopener"><i class="fas @((d.CONTENTTYPE ?? "").Contains("pdf") ? "fa-file-pdf text-danger" : "fa-file-word text-primary") me-1"></i>@d.ORIGINALNAME</a></td>
+                                    <td class="text-nowrap">@Size(d.FILESIZE)</td>
+                                    <td class="text-nowrap">@(d.CREATEDATE?.ToString("dd/MM/yyyy"))<div class="small text-muted">@d.CREATEDBYNAME</div></td>
+                                    <td>@if (d.ISPUBLISHED == 1) { <span class="hb-pill pub">Published</span> } else { <span class="hb-pill draft">Draft</span> }</td>
+                                    <td><div class="hb-actions">
+                                        <button type="button" class="btn btn-sm btn-outline-primary" data-act="edit-doc" title="Edit title / section"><i class="fas fa-pen"></i></button>
+                                        <button type="button" class="btn btn-sm @(d.ISPUBLISHED == 1 ? "btn-outline-secondary" : "btn-outline-success")" data-act="pub-doc" title="@(d.ISPUBLISHED == 1 ? "Unpublish" : "Publish")"><i class="fas @(d.ISPUBLISHED == 1 ? "fa-eye-slash" : "fa-bullhorn")"></i></button>
+                                        <button type="button" class="btn btn-sm btn-outline-danger" data-act="del-doc" title="Delete"><i class="fas fa-trash"></i></button>
+                                    </div></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                    @if (docs.Count == 0) { <div class="text-muted text-center py-4"><i class="far fa-folder-open me-1"></i>No document yet.</div> }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        (function () {
+            var $ = function (id) { return document.getElementById(id); };
+            var U = {
+                page: '@Url.Action("Manage", "HomeDashboard")',
+                saveNotice: '@Url.Action("SaveNotice", "HomeDashboard")', pubNotice: '@Url.Action("PublishNotice", "HomeDashboard")', delNotice: '@Url.Action("DeleteNotice", "HomeDashboard")',
+                saveEvent: '@Url.Action("SaveEvent", "HomeDashboard")', pubEvent: '@Url.Action("PublishEvent", "HomeDashboard")', delEvent: '@Url.Action("DeleteEvent", "HomeDashboard")',
+                upload: '@Url.Action("UploadDocument", "HomeDashboard")', updDoc: '@Url.Action("UpdateDocument", "HomeDashboard")', pubDoc: '@Url.Action("PublishDocument", "HomeDashboard")', delDoc: '@Url.Action("DeleteDocument", "HomeDashboard")'
+            };
+            var MAX = 20 * 1024 * 1024, current = '@tab';
+            function reload(tab) { location.href = U.page + '?tab=' + encodeURIComponent(tab || current); }
+            function done(res, tab) { SD.toast(res.message, !res.success); if (res.success) setTimeout(function () { reload(tab); }, 700); return res; }
+            function busy(btn, text) { var h = btn.innerHTML; SD.lock(btn, text); return function () { btn.disabled = false; btn.innerHTML = h; }; }
+
+            // ---------- tabs ----------
+            document.querySelectorAll('.hb-tabs button').forEach(function (b) {
+                b.addEventListener('click', function () {
+                    current = b.dataset.tab;
+                    document.querySelectorAll('.hb-tabs button').forEach(function (x) { x.classList.toggle('on', x === b); });
+                    document.querySelectorAll('.hb-pane').forEach(function (p) { p.classList.toggle('on', p.id === 'pane-' + current); });
+                    history.replaceState(null, '', U.page + '?tab=' + current);
+                });
+            });
+
+            // ---------- clear forms ----------
+            function resetNotice() { $('nId').value = '0'; ['nTitle', 'nDept', 'nBody', 'nExp'].forEach(function (i) { $(i).value = ''; }); $('nPri').value = 'Medium'; $('nDate').value = '@DateTime.Today.ToString("yyyy-MM-dd")'; $('nPub').checked = true; $('nHead').innerHTML = '<i class="fas fa-plus me-1"></i>New Notice'; $('fmNotice').querySelector('.lbl').textContent = 'Save'; }
+            function resetEvent() { $('eId').value = '0'; ['eTitle', 'eDate', 'eLoc', 'eDesc', 'eAtt'].forEach(function (i) { $(i).value = ''; }); $('eCol').value = '#4f46e5'; $('ePub').checked = true; $('eHead').innerHTML = '<i class="fas fa-plus me-1"></i>New Event'; $('fmEvent').querySelector('.lbl').textContent = 'Save'; }
+            function resetDoc() { $('dId').value = '0'; $('dTitle').value = ''; $('dFile').value = ''; $('dFileBox').style.display = ''; $('dPubBox').style.display = ''; $('dHead').innerHTML = '<i class="fas fa-upload me-1"></i>Upload Document'; $('fmDoc').querySelector('.lbl').textContent = 'Upload'; }
+            document.querySelectorAll('[data-reset]').forEach(function (b) {
+                b.addEventListener('click', function () { ({ notice: resetNotice, event: resetEvent, doc: resetDoc })[b.dataset.reset](); });
+            });
+
+            // ---------- save ----------
+            $('fmNotice').addEventListener('submit', function (e) {
+                e.preventDefault();
+                if (!$('nTitle').value.trim()) { SD.toast('Enter the Title.', true); return; }
+                if (!$('nDate').value) { SD.toast('Enter the Notice Date.', true); return; }
+                if ($('nExp').value && $('nExp').value < $('nDate').value) { SD.toast('"Show until" must not be before the Notice Date.', true); return; }
+                var free = busy(e.submitter || this.querySelector('[type=submit]'), 'Saving...');
+                SD.post(U.saveNotice, { Id: $('nId').value, Title: $('nTitle').value.trim(), Priority: $('nPri').value, Department: $('nDept').value.trim(),
+                                        Body: $('nBody').value.trim(), NoticeDate: $('nDate').value, ExpiryDate: $('nExp').value, Publish: $('nPub').checked })
+                  .then(function (r) { if (!done(r, 'notices').success) free(); }).catch(function () { free(); SD.toast('Server error. Please try again.', true); });
+            });
+            $('fmEvent').addEventListener('submit', function (e) {
+                e.preventDefault();
+                if (!$('eTitle').value.trim()) { SD.toast('Enter the Title.', true); return; }
+                if (!$('eDate').value) { SD.toast('Enter the Event Date and Time.', true); return; }
+                if ($('eAtt').value && !/^\d+$/.test($('eAtt').value.trim())) { SD.toast('Attendees must be a whole number.', true); return; }
+                var free = busy(e.submitter || this.querySelector('[type=submit]'), 'Saving...');
+                SD.post(U.saveEvent, { Id: $('eId').value, Title: $('eTitle').value.trim(), EventDate: $('eDate').value, Location: $('eLoc').value.trim(),
+                                       Description: $('eDesc').value.trim(), Attendees: $('eAtt').value.trim(), Color: $('eCol').value, Publish: $('ePub').checked })
+                  .then(function (r) { if (!done(r, 'events').success) free(); }).catch(function () { free(); SD.toast('Server error. Please try again.', true); });
+            });
+            $('fmDoc').addEventListener('submit', function (e) {
+                e.preventDefault();
+                var btn = e.submitter || this.querySelector('[type=submit]');
+                if (!$('dTitle').value.trim()) { SD.toast('Enter the Title.', true); return; }
+                if ($('dId').value !== '0') {                                   // edit: title / section only
+                    var f1 = busy(btn, 'Saving...');
+                    SD.post(U.updDoc, { id: $('dId').value, category: $('dCat').value, title: $('dTitle').value.trim() })
+                      .then(function (r) { if (!done(r, 'documents').success) f1(); }).catch(function () { f1(); SD.toast('Server error. Please try again.', true); });
+                    return;
+                }
+                var file = $('dFile').files[0];
+                if (!file) { SD.toast('Choose a PDF or Word file.', true); return; }
+                if (!/\.(pdf|docx?)$/i.test(file.name)) { SD.toast('Only PDF or Word files (.pdf, .doc, .docx) can be uploaded.', true); return; }
+                if (file.size > MAX) { SD.toast('The file is too big (maximum 20 MB).', true); return; }
+                var fd = new FormData();
+                fd.append('category', $('dCat').value); fd.append('title', $('dTitle').value.trim()); fd.append('publish', $('dPub').checked);
+                fd.append('file', file, file.name);
+                fd.append('__RequestVerificationToken', document.querySelector('input[name="__RequestVerificationToken"]').value);
+                var f2 = busy(btn, 'Uploading...');
+                fetch(U.upload, { method: 'POST', credentials: 'same-origin', body: fd })
+                    .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+                    .then(function (r) { if (!done(r, 'documents').success) f2(); })
+                    .catch(function (err) { f2(); SD.toast(String(err.message) === '413' ? 'The file is too big.' : 'Upload failed. Please try again.', true); });
+            });
+
+            // ---------- row actions ----------
+            document.querySelector('.sd-page').addEventListener('click', function (e) {
+                var b = e.target.closest('[data-act]'); if (!b) return;
+                var tr = b.closest('tr'), d = tr.dataset, act = b.dataset.act;
+                var kind = act.split('-')[1], name = d.title || '';
+                if (act === 'edit-notice') {
+                    $('nId').value = d.id; $('nTitle').value = d.title || ''; $('nPri').value = d.pri || 'Medium'; $('nDept').value = d.dept || '';
+                    $('nBody').value = d.body || ''; $('nDate').value = d.date || ''; $('nExp').value = d.exp || ''; $('nPub').checked = d.pub === '1';
+                    $('nHead').innerHTML = '<i class="fas fa-pen me-1"></i>Edit Notice'; $('fmNotice').querySelector('.lbl').textContent = 'Update';
+                    $('fmNotice').scrollIntoView({ behavior: 'smooth' }); return;
+                }
+                if (act === 'edit-event') {
+                    $('eId').value = d.id; $('eTitle').value = d.title || ''; $('eDate').value = d.date || ''; $('eLoc').value = d.loc || '';
+                    $('eDesc').value = d.desc || ''; $('eAtt').value = d.att || ''; $('eCol').value = /^#[0-9a-f]{6}$/i.test(d.col || '') ? d.col : '#4f46e5'; $('ePub').checked = d.pub === '1';
+                    $('eHead').innerHTML = '<i class="fas fa-pen me-1"></i>Edit Event'; $('fmEvent').querySelector('.lbl').textContent = 'Update';
+                    $('fmEvent').scrollIntoView({ behavior: 'smooth' }); return;
+                }
+                if (act === 'edit-doc') {
+                    $('dId').value = d.id; $('dCat').value = d.cat; $('dTitle').value = d.title || '';
+                    $('dFileBox').style.display = 'none'; $('dPubBox').style.display = 'none';
+                    $('dHead').innerHTML = '<i class="fas fa-pen me-1"></i>Edit Document (to replace the file, delete it and upload a new one)';
+                    $('fmDoc').querySelector('.lbl').textContent = 'Update'; $('fmDoc').scrollIntoView({ behavior: 'smooth' }); return;
+                }
+                var tab = kind === 'notice' ? 'notices' : kind === 'event' ? 'events' : 'documents';
+                var urls = { notice: [U.pubNotice, U.delNotice], event: [U.pubEvent, U.delEvent], doc: [U.pubDoc, U.delDoc] }[kind];
+                if (act.indexOf('pub-') === 0) {
+                    var publish = d.pub !== '1';
+                    SD.post(urls[0], { id: d.id, publish: publish }).then(function (r) { done(r, tab); }).catch(function () { SD.toast('Server error. Please try again.', true); });
+                    return;
+                }
+                if (act.indexOf('del-') === 0) {
+                    SD.confirm({ title: 'Delete "' + name + '"?', text: 'It will be removed from the home page.', tone: 'danger', icon: 'fa-trash', yesText: 'Delete',
+                                 run: function () { return SD.post(urls[1], { id: d.id }); } })
+                      .then(function (r) { if (r) done(r, tab); });
+                }
+            });
+        })();
+    </script>
+}

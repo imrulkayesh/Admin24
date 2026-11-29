@@ -3,10 +3,12 @@
 // so attachments made in YA open in Admin24 and the other way round. DP_DISPATCHITEMS.ATTACHMENT keeps only the file name.
 //
 // appsettings.json:  "Dispatch": { "AttachmentFolder": "\\\\server\\share\\YA\\Content\\Attachment\\Dispatch" }
-// Empty / missing folder -> attachments are switched off (upload hidden, download says "not configured").
+// Not set -> <content root>/App_Data/Uploads/Dispatch (and .../GateEntry), created automatically, not a public web folder,
+// so attachments always work. Set the keys to the YA folders to share the files with YA (YA keeps ~/Content/Attachment/...).
 //
 // Differences to YA (safety): a file never overwrites another file, script / program files are refused,
 // files are only downloaded through a logged-in action (never as public static files).
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.StaticFiles;
 
 namespace AlphaCare.Services
@@ -27,15 +29,30 @@ namespace AlphaCare.Services
         private readonly ILogger<DispatchAttachmentStore> _logger;
         private readonly FileExtensionContentTypeProvider _types = new();
 
-        public DispatchAttachmentStore(IConfiguration config, ILogger<DispatchAttachmentStore> logger)
+        public DispatchAttachmentStore(IConfiguration config, IWebHostEnvironment env, ILogger<DispatchAttachmentStore> logger)
         {
             _logger = logger;
-            _folder = FolderOf(config["Dispatch:AttachmentFolder"]);
+            _folder = FolderOf(config["Dispatch:AttachmentFolder"], Path.Combine(env.ContentRootPath, "App_Data", "Uploads", "Dispatch"));
             // visitor gate entry items: YA ~/Content/Attachment/GateEntry/  ("Dispatch": { "GateEntryAttachmentFolder": "..." })
-            _gateEntryFolder = FolderOf(config["Dispatch:GateEntryAttachmentFolder"]);
+            _gateEntryFolder = FolderOf(config["Dispatch:GateEntryAttachmentFolder"], Path.Combine(env.ContentRootPath, "App_Data", "Uploads", "GateEntry"));
         }
 
-        private static string? FolderOf(string? folder) => string.IsNullOrWhiteSpace(folder) ? null : Path.GetFullPath(folder.Trim());
+        // the configured folder, else the default one; created when missing. null = cannot be used (logged)
+        private string? FolderOf(string? configured, string fallback)
+        {
+            string path = string.IsNullOrWhiteSpace(configured) ? fallback : configured.Trim();
+            try
+            {
+                string full = Path.GetFullPath(path);
+                if (!Directory.Exists(full)) Directory.CreateDirectory(full);
+                return full;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Dispatch attachment folder {Folder} cannot be used.", path);
+                return null;
+            }
+        }
 
         public bool Enabled => _folder != null;
         public bool GateEntryEnabled => _gateEntryFolder != null;

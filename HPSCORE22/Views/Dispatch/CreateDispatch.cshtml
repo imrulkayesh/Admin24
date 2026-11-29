@@ -213,8 +213,17 @@
                             <input type="file" id="iFile" class="form-control" />
                         </div>
                         <div class="col-md-3 mb-2">
-                            <label class="form-label fw-semibold" for="iPhoto">or take a photo</label>
-                            <input type="file" id="iPhoto" class="form-control" accept="image/*" capture="environment" />
+                            <label class="form-label fw-semibold" for="btnCapture">or take a photo</label>
+                            <button type="button" id="btnCapture" class="btn btn-outline-secondary w-100"><i class="fas fa-camera me-1"></i>Capture</button>
+                            @* phone camera / file chooser when the browser camera cannot be used *@
+                            <input type="file" id="iPhoto" class="d-none" accept="image/*" capture="environment" />
+                        </div>
+                        <div class="col-12 mb-2 att-preview" id="attPreview" style="display:none"></div>
+                    }
+                    else
+                    {
+                        <div class="col-12 mb-2">
+                            <div class="alert alert-warning py-2 small mb-0"><i class="fas fa-triangle-exclamation me-1"></i>Attachments are not available on this server (the attachment folder cannot be used). Please contact Admin.</div>
                         </div>
                     }
                     <div class="col-md-4 mb-2 text-md-end">
@@ -276,6 +285,38 @@
         </div>
     </div>
 </div>
+
+@if (Model.AttachmentsEnabled)
+{
+    <style>
+        .att-preview { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; border: 1px dashed #c7d2fe; border-radius: 8px; background: #f8faff; }
+            .att-preview img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; border: 1px solid #e2e8f0; }
+            .att-preview .att-name { font-weight: 600; overflow-wrap: anywhere; }
+        #camModal video, #camModal img { width: 100%; max-height: 60vh; object-fit: contain; background: #0f172a; border-radius: 8px; }
+    </style>
+    <!-- webcam capture (YA "Capture Image" pop-up) -->
+    <div class="modal fade" id="camModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header py-2">
+                    <h5 class="modal-title"><i class="fas fa-camera me-2"></i>Capture Image</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <video id="camVideo" autoplay playsinline muted></video>
+                    <img id="camShot" alt="Captured photo" style="display:none" />
+                    <canvas id="camCanvas" class="d-none"></canvas>
+                    <div class="small text-muted mt-2" id="camMsg"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-warning" id="camTake" disabled>Capture</button>
+                    <button type="button" class="btn btn-primary" id="camUse" disabled><i class="fas fa-check me-1"></i>Use photo</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
 
 @section Scripts {
     <script>
@@ -422,6 +463,74 @@
             }
             function fail() { SD.toast('Server error. Please try again.', true); }
 
+            /* ===== item attachment: file, phone camera, or webcam capture (YA "Capture" - its Flash webcam replaced) ===== */
+            var capturedFile = null, camStream = null;
+            function fmtSize(b) { return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; }
+            function chosenFile() {
+                return capturedFile || (byId('iPhoto') && byId('iPhoto').files[0]) || (byId('iFile') && byId('iFile').files[0]) || null;
+            }
+            function showAttachment() {
+                var box = byId('attPreview'); if (!box) return;
+                var f = chosenFile();
+                if (!f) { box.style.display = 'none'; box.innerHTML = ''; return; }
+                if (f.size > 20 * 1024 * 1024) SD.toast(f.name + ' is ' + fmtSize(f.size) + ' - the maximum is 20 MB.', true);
+                var isImg = /^image\//.test(f.type);
+                box.innerHTML = (isImg ? '<img id="attThumb" alt="" />' : '<i class="fas fa-paperclip text-muted me-1"></i>') +
+                    '<span class="att-name">' + esc(f.name) + '</span> <span class="text-muted small">(' + fmtSize(f.size) + ')</span>' +
+                    ' <button type="button" class="btn btn-sm btn-link text-danger p-0 ms-2" id="attClear"><i class="fas fa-xmark me-1"></i>Remove</button>';
+                if (isImg) { var u = URL.createObjectURL(f); var im = byId('attThumb'); im.onload = function () { URL.revokeObjectURL(u); }; im.src = u; }
+                box.style.display = '';
+                byId('attClear').addEventListener('click', clearAttachment);
+            }
+            function clearAttachment() {
+                capturedFile = null;
+                ['iFile', 'iPhoto'].forEach(function (i) { if (byId(i)) byId(i).value = ''; });
+                showAttachment();
+            }
+            if (byId('iFile')) {
+                byId('iFile').addEventListener('change', function () { capturedFile = null; if (byId('iPhoto')) byId('iPhoto').value = ''; showAttachment(); });
+                byId('iPhoto').addEventListener('change', function () { capturedFile = null; byId('iFile').value = ''; showAttachment(); });
+
+                var canWebcam = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.isSecureContext);
+                function stopCam() { if (camStream) { camStream.getTracks().forEach(function (t) { t.stop(); }); camStream = null; } }
+                byId('btnCapture').addEventListener('click', function () {
+                    if (!canWebcam) { byId('iPhoto').click(); return; }          // phone camera / file chooser
+                    var v = byId('camVideo');
+                    byId('camShot').style.display = 'none'; v.style.display = ''; byId('camUse').disabled = true; byId('camTake').disabled = true;
+                    byId('camMsg').textContent = 'Starting the camera...';
+                    bootstrap.Modal.getOrCreateInstance(byId('camModal')).show();
+                    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
+                        .then(function (st) { camStream = st; v.srcObject = st; return v.play(); })
+                        .then(function () { byId('camMsg').textContent = ''; byId('camTake').disabled = false; })
+                        .catch(function () {
+                            byId('camMsg').textContent = 'The camera cannot be used (no camera or no permission). Choose a picture instead.';
+                            stopCam();
+                        });
+                });
+                byId('camTake').addEventListener('click', function () {
+                    var v = byId('camVideo'), c = byId('camCanvas');
+                    c.width = v.videoWidth || 640; c.height = v.videoHeight || 480;
+                    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+                    byId('camShot').src = c.toDataURL('image/png'); byId('camShot').style.display = ''; v.style.display = 'none';
+                    byId('camUse').disabled = false; byId('camTake').textContent = 'Retake';
+                    byId('camTake').onclick = function () { byId('camShot').style.display = 'none'; v.style.display = ''; byId('camUse').disabled = true; byId('camTake').textContent = 'Capture'; byId('camTake').onclick = null; };
+                });
+                byId('camUse').addEventListener('click', function () {
+                    byId('camCanvas').toBlob(function (blob) {
+                        if (!blob) { SD.toast('The photo could not be taken.', true); return; }
+                        var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; };
+                        var name = 'Capture_' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + '.png';
+                        capturedFile = new File([blob], name, { type: 'image/png' });
+                        byId('iFile').value = ''; byId('iPhoto').value = '';
+                        showAttachment();
+                        bootstrap.Modal.getOrCreateInstance(byId('camModal')).hide();
+                    }, 'image/png');
+                });
+                byId('camModal').addEventListener('hidden.bs.modal', function () {
+                    stopCam(); byId('camTake').textContent = 'Capture'; byId('camTake').onclick = null;
+                });
+            }
+
             byId('btnAddItem').addEventListener('click', function () {
                 var name = byId('iName').value.trim();
                 if (!name) { SD.toast('Enter the Item name.', true); byId('iName').focus(); return; }
@@ -431,8 +540,9 @@
                 fd.append('quantity', byId('iQty').value);
                 fd.append('unit', byId('iUnit').value);
                 fd.append('notes', byId('iNotes').value);
-                var file = (byId('iPhoto') && byId('iPhoto').files[0]) || (byId('iFile') && byId('iFile').files[0]);
-                if (file) fd.append('file', file);
+                var file = chosenFile();
+                if (file && file.size > 20 * 1024 * 1024) { SD.toast(file.name + ' is too big (maximum 20 MB).', true); return; }
+                if (file) fd.append('file', file, file.name);
                 fd.append('__RequestVerificationToken', document.querySelector('input[name="__RequestVerificationToken"]').value);
 
                 var btn = this, html = btn.innerHTML; SD.lock(btn, 'Adding...');
@@ -442,7 +552,7 @@
                         done(res);
                         if (res.success) {
                             ['iName', 'iNotes'].forEach(function (i) { byId(i).value = ''; });          // old page cleared item + remarks
-                            ['iFile', 'iPhoto'].forEach(function (i) { if (byId(i)) byId(i).value = ''; });
+                            clearAttachment();
                             byId('iName').focus();
                         }
                     })

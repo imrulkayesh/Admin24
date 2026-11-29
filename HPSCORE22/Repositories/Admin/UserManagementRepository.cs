@@ -85,13 +85,13 @@ namespace Admin360.Repositories
         private bool NeedsGeneratedId(string table) =>
             Rules(table).Cols.TryGetValue("ID", out var c) && !c.Nullable && !c.HasDefault && !Rules(table).InsertTrigger;
 
-        // audit columns of an INSERT / UPDATE, only the ones the table really has (":By" = the logged in staff id)
+        // audit columns of an INSERT / UPDATE, only the ones the table really has (":ActBy" = the logged in staff id)
         private string AuditInsertCols(string table) =>
             (Has(table, "CREATEDBY") ? ", CREATEDBY" : "") + (NeedsValue(table, "CREATEDATE") ? ", CREATEDATE" : "");
         private string AuditInsertVals(string table) =>
-            (Has(table, "CREATEDBY") ? ", :By" : "") + (NeedsValue(table, "CREATEDATE") ? ", SYSDATE" : "");
+            (Has(table, "CREATEDBY") ? ", :ActBy" : "") + (NeedsValue(table, "CREATEDATE") ? ", SYSDATE" : "");
         private string AuditUpdate(string table) =>
-            (Has(table, "UPDATEDBY") ? ", UPDATEDBY = :By" : "") + (Has(table, "UPDATEDATE") ? ", UPDATEDATE = SYSDATE" : "");
+            (Has(table, "UPDATEDBY") ? ", UPDATEDBY = :ActBy" : "") + (Has(table, "UPDATEDATE") ? ", UPDATEDATE = SYSDATE" : "");
 
         // a NOT NULL column without DEFAULT that the statement does not fill -> say which one (shown on the page)
         private void EnsureCovered(string table, IEnumerable<string> givenColumns)
@@ -260,12 +260,12 @@ namespace Admin360.Repositories
             using var tx = conn.BeginTransaction();
 
             conn.Execute($"INSERT INTO UC_USERS ({uCols}) VALUES ({uVals})",
-                         new { Id = staffId, Pwd = Sha1Hex(staffId), r.RoleId, DeptId = r.DepartmentId, By = byStaffId }, tx);
+                         new { Id = staffId, Pwd = Sha1Hex(staffId), r.RoleId, DeptId = r.DepartmentId, ActBy = byStaffId }, tx);
 
             int updated = UpdateEmployee(conn, tx, r, staffId, byStaffId);
             if (updated == 0)
                 conn.Execute($"INSERT INTO EM_EMPLOYEE ({eCols}) VALUES ({eVals})",
-                             new { Id = staffId, r.DesignationId, r.Name, r.Mobile, r.Email, r.CenterId, r.CompanyId, r.DepartmentId, By = byStaffId }, tx);
+                             new { Id = staffId, r.DesignationId, r.Name, r.Mobile, r.Email, r.CenterId, r.CompanyId, r.DepartmentId, ActBy = byStaffId }, tx);
 
             InsertApproverIfNeeded(conn, tx, r, staffId, byStaffId);
             InsertUserRole(conn, tx, staffId, r.RoleId, byStaffId);
@@ -289,7 +289,7 @@ namespace Admin360.Repositories
             using var tx = conn.BeginTransaction();
 
             int changed = conn.Execute($"UPDATE UC_USERS SET {setSql} WHERE ID = :Id",
-                                       new { r.RoleId, DeptId = r.DepartmentId, By = byStaffId, Pwd = Sha1Hex(r.Password ?? ""), Id = staffId }, tx);
+                                       new { r.RoleId, DeptId = r.DepartmentId, ActBy = byStaffId, Pwd = Sha1Hex(r.Password ?? ""), Id = staffId }, tx);
             if (changed == 0) throw new InvalidOperationException("UC_USERS has no row with ID " + staffId + ".");
 
             UpdateEmployee(conn, tx, r, staffId, byStaffId);
@@ -305,7 +305,7 @@ namespace Admin360.Repositories
                 string roleSet = ((Has(R, "ACTIVE") ? ", ACTIVE = 1" : "") + AuditUpdate(R)).TrimStart(',', ' ');
                 if (roleSet.Length > 0)
                     conn.Execute($"UPDATE UC_USERROLE SET {roleSet} WHERE STAFFID = :Id AND ROLEID = :RoleId",
-                                 new { By = byStaffId, Id = staffId, r.RoleId }, tx);
+                                 new { ActBy = byStaffId, Id = staffId, r.RoleId }, tx);
             }
             tx.Commit();
         }
@@ -319,7 +319,7 @@ namespace Admin360.Repositories
             string cols = (id ? "ID, " : "") + "STAFFID, ROLEID" + (Has(R, "ACTIVE") ? ", ACTIVE" : "") + AuditInsertCols(R);
             string vals = (id ? "(SELECT NVL(MAX(ID),0)+1 FROM UC_USERROLE), " : "") + ":Id, :RoleId" + (Has(R, "ACTIVE") ? ", 1" : "") + AuditInsertVals(R);
             EnsureCovered(R, cols.Split(','));
-            conn.Execute($"INSERT INTO UC_USERROLE ({cols}) VALUES ({vals})", new { Id = staffId, RoleId = roleId, By = byStaffId }, tx);
+            conn.Execute($"INSERT INTO UC_USERROLE ({cols}) VALUES ({vals})", new { Id = staffId, RoleId = roleId, ActBy = byStaffId }, tx);
         }
 
         private int UpdateEmployee(Oracle.ManagedDataAccess.Client.OracleConnection conn, System.Data.IDbTransaction tx,
@@ -330,7 +330,7 @@ namespace Admin360.Repositories
                                          OFFICEMOBILE = :Mobile, OFFICEMAIL = :Email, BUSINESSCENTERID = :CenterId,
                                          COMPANYID = :CompanyId, DEPARTMENTID = :DepartmentId" + AuditUpdate("EM_EMPLOYEE") + @"
                                    WHERE STAFFID = :Id",
-                                new { r.DesignationId, r.Name, r.Mobile, r.Email, r.CenterId, r.CompanyId, r.DepartmentId, By = byStaffId, Id = staffId }, tx);
+                                new { r.DesignationId, r.Name, r.Mobile, r.Email, r.CenterId, r.CompanyId, r.DepartmentId, ActBy = byStaffId, Id = staffId }, tx);
         }
 
         // old: roles 12 / 22 also become a dispatch approver (priority 1, final); failures were ignored
@@ -341,8 +341,8 @@ namespace Admin360.Repositories
             try
             {
                 conn.Execute(@"INSERT INTO DP_APPROVER (ID, COMPANYID, APPROVERID, PRIORITY, BUSINESSCENTERID, DEPARTMENTID, ISFINALAPPROVER, CREATEDBY)
-                               VALUES (SQ_DP_APPROVER.NEXTVAL, :CompanyId, :Id, 1, :CenterId, :DepartmentId, 1, :By)",
-                             new { r.CompanyId, Id = staffId, r.CenterId, r.DepartmentId, By = byStaffId }, tx);
+                               VALUES (SQ_DP_APPROVER.NEXTVAL, :CompanyId, :Id, 1, :CenterId, :DepartmentId, 1, :ActBy)",
+                             new { r.CompanyId, Id = staffId, r.CenterId, r.DepartmentId, ActBy = byStaffId }, tx);
             }
             catch (Exception ex)
             {
@@ -360,8 +360,8 @@ namespace Admin360.Repositories
         public int ChangePassword(string username, string newPassword)
         {
             using var conn = _databaseService.GetConnection();
-            return conn.Execute("UPDATE UC_USERS SET PASSWORD = :Pwd WHERE USERNAME = :User",
-                                new { Pwd = Sha1Hex(newPassword), User = (username ?? "").Trim() });
+            return conn.Execute("UPDATE UC_USERS SET PASSWORD = :Pwd WHERE USERNAME = :UserName",
+                                new { Pwd = Sha1Hex(newPassword), UserName = (username ?? "").Trim() });
         }
 
         // ============================================================================================
@@ -381,8 +381,8 @@ namespace Admin360.Repositories
             using var tx = conn.BeginTransaction();
             conn.Execute("DELETE FROM UC_USERROLE WHERE STAFFID = :Id", new { Id = id }, tx);
             foreach (int roleId in roleIds.Distinct())
-                conn.Execute("INSERT INTO UC_USERROLE (STAFFID, ROLEID, ACTIVE, CREATEDBY) VALUES (:Id, :RoleId, 1, :By)",
-                             new { Id = id, RoleId = roleId, By = byStaffId }, tx);
+                conn.Execute("INSERT INTO UC_USERROLE (STAFFID, ROLEID, ACTIVE, CREATEDBY) VALUES (:Id, :RoleId, 1, :ActBy)",
+                             new { Id = id, RoleId = roleId, ActBy = byStaffId }, tx);
             tx.Commit();
         }
 
@@ -431,16 +431,16 @@ namespace Admin360.Repositories
         {
             using var conn = _databaseService.GetConnection();
             conn.Execute(@"INSERT INTO UC_ROLESETUP (ID, ROLENAME, PRIORITY, PARRENTID, DESCRIPTION, CREATEDBY)
-                           VALUES (SQ_UC_ROLESETUP.NEXTVAL, :Name, :Priority, :ParentId, :Description, :By)",
-                         new { Name = name, Priority = priority, ParentId = parentId, Description = description, By = byStaffId });
+                           VALUES (SQ_UC_ROLESETUP.NEXTVAL, :Name, :Priority, :ParentId, :Description, :ActBy)",
+                         new { Name = name, Priority = priority, ParentId = parentId, Description = description, ActBy = byStaffId });
         }
 
         public void UpdateRole(int id, string name, string? description, int parentId, int priority, string byStaffId)
         {
             using var conn = _databaseService.GetConnection();
             conn.Execute(@"UPDATE UC_ROLESETUP SET ROLENAME = :Name, PRIORITY = :Priority, PARRENTID = :ParentId,
-                                  DESCRIPTION = :Description, UPDATEDBY = :By, UPDATEDATE = SYSDATE WHERE ID = :Id",
-                         new { Name = name, Priority = priority, ParentId = parentId, Description = description, By = byStaffId, Id = id });
+                                  DESCRIPTION = :Description, UPDATEDBY = :ActBy, UPDATEDATE = SYSDATE WHERE ID = :Id",
+                         new { Name = name, Priority = priority, ParentId = parentId, Description = description, ActBy = byStaffId, Id = id });
         }
 
         public int DeleteRole(int id)
@@ -483,8 +483,8 @@ namespace Admin360.Repositories
             using var conn = _databaseService.GetConnection();
             bool audit = Has("UC_MODULE_COPY", "CREATEDBY");
             conn.Execute(@"INSERT INTO UC_MODULE_COPY (ID, MODULENAME, MODULEORDER, URL, ICON, ISACTIVE" + (audit ? ", CREATEDBY" : "") + @")
-                           VALUES ((SELECT NVL(MAX(ID),0)+1 FROM UC_MODULE_COPY), :Name, :OrderNo, :Url, :Icon, 1" + (audit ? ", :By" : "") + ")",
-                         audit ? new { Name = name, OrderNo = order, Url = url, Icon = icon, By = byStaffId }
+                           VALUES ((SELECT NVL(MAX(ID),0)+1 FROM UC_MODULE_COPY), :Name, :OrderNo, :Url, :Icon, 1" + (audit ? ", :ActBy" : "") + ")",
+                         audit ? new { Name = name, OrderNo = order, Url = url, Icon = icon, ActBy = byStaffId }
                                : (object)new { Name = name, OrderNo = order, Url = url, Icon = icon });
         }
 
@@ -493,8 +493,8 @@ namespace Admin360.Repositories
             using var conn = _databaseService.GetConnection();
             bool audit = Has("UC_MODULE_COPY", "UPDATEDBY");
             conn.Execute(@"UPDATE UC_MODULE_COPY SET MODULENAME = :Name, MODULEORDER = :OrderNo, URL = :Url, ICON = :Icon"
-                         + (audit ? ", UPDATEDBY = :By, UPDATEDATE = SYSDATE" : "") + " WHERE ID = :Id",
-                         audit ? new { Name = name, OrderNo = order, Url = url, Icon = icon, By = byStaffId, Id = id }
+                         + (audit ? ", UPDATEDBY = :ActBy, UPDATEDATE = SYSDATE" : "") + " WHERE ID = :Id",
+                         audit ? new { Name = name, OrderNo = order, Url = url, Icon = icon, ActBy = byStaffId, Id = id }
                                : (object)new { Name = name, OrderNo = order, Url = url, Icon = icon, Id = id });
         }
 
@@ -538,8 +538,8 @@ namespace Admin360.Repositories
             using var conn = _databaseService.GetConnection();
             bool audit = Has("UC_TASKMANAGER_COPY", "CREATEDBY");
             conn.Execute(@"INSERT INTO UC_TASKMANAGER_COPY (ID, TEXTBAN, TEXTENG, URL, PARENTID, ORDERCOLUMN, ICON, MODULEID, ISACTIVE" + (audit ? ", CREATEDBY" : "") + @")
-                           VALUES ((SELECT NVL(MAX(ID),0)+1 FROM UC_TASKMANAGER_COPY), :TEXTBAN, :TEXTENG, :URL, :PARENTID, :ORDERCOLUMN, :ICON, :MODULEID, 1" + (audit ? ", :By" : "") + ")",
-                         audit ? new { t.TEXTBAN, t.TEXTENG, t.URL, t.PARENTID, t.ORDERCOLUMN, t.ICON, t.MODULEID, By = byStaffId }
+                           VALUES ((SELECT NVL(MAX(ID),0)+1 FROM UC_TASKMANAGER_COPY), :TEXTBAN, :TEXTENG, :URL, :PARENTID, :ORDERCOLUMN, :ICON, :MODULEID, 1" + (audit ? ", :ActBy" : "") + ")",
+                         audit ? new { t.TEXTBAN, t.TEXTENG, t.URL, t.PARENTID, t.ORDERCOLUMN, t.ICON, t.MODULEID, ActBy = byStaffId }
                                : (object)new { t.TEXTBAN, t.TEXTENG, t.URL, t.PARENTID, t.ORDERCOLUMN, t.ICON, t.MODULEID });
         }
 
@@ -549,8 +549,8 @@ namespace Admin360.Repositories
             bool audit = Has("UC_TASKMANAGER_COPY", "UPDATEDBY");
             conn.Execute(@"UPDATE UC_TASKMANAGER_COPY SET TEXTBAN = :TEXTBAN, TEXTENG = :TEXTENG, URL = :URL, PARENTID = :PARENTID,
                                   ORDERCOLUMN = :ORDERCOLUMN, ICON = :ICON, MODULEID = :MODULEID"
-                         + (audit ? ", UPDATEDBY = :By, UPDATEDATE = SYSDATE" : "") + " WHERE ID = :ID",
-                         audit ? new { t.TEXTBAN, t.TEXTENG, t.URL, t.PARENTID, t.ORDERCOLUMN, t.ICON, t.MODULEID, By = byStaffId, t.ID }
+                         + (audit ? ", UPDATEDBY = :ActBy, UPDATEDATE = SYSDATE" : "") + " WHERE ID = :ID",
+                         audit ? new { t.TEXTBAN, t.TEXTENG, t.URL, t.PARENTID, t.ORDERCOLUMN, t.ICON, t.MODULEID, ActBy = byStaffId, t.ID }
                                : (object)new { t.TEXTBAN, t.TEXTENG, t.URL, t.PARENTID, t.ORDERCOLUMN, t.ICON, t.MODULEID, t.ID });
         }
 
@@ -615,7 +615,7 @@ namespace Admin360.Repositories
             using var tx = conn.BeginTransaction();
             conn.Execute("DELETE FROM UC_TASKPERMISSION_COPY WHERE ROLEID = :RoleId", new { RoleId = roleId }, tx);
             foreach (int taskId in taskIds.Distinct())
-                conn.Execute(insert, new { TaskId = taskId, RoleId = roleId, By = byStaffId }, tx);
+                conn.Execute(insert, new { TaskId = taskId, RoleId = roleId, ActBy = byStaffId }, tx);
             tx.Commit();
         }
     }

@@ -28,7 +28,7 @@
     <link rel="stylesheet" href="~/css/select2.min.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/rowgroup.datatables.min.css" asp-append-version="true" />
     <!-- old Font Awesome 4 icon names (UC_TASKMANAGER.ICON) - here in the head so the menu icons never flash -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/v4-shims.min.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/v4-shims.min.css" media="print" onload="this.media='all'" /> @* OFFLINE-SAFE: non-blocking *@
     <!-- Admin 360 standard look: entry pages, list pages, report pages, menu (ALWAYS the last css) -->
     <link rel="stylesheet" href="~/css/app-standard.css" asp-append-version="true" />
 
@@ -72,8 +72,10 @@
     <script src="~/js/jspdf.plugin.autotable.min.js" asp-append-version="true"></script>
     <!-- ChartJS (was ../../plugins/... : that path breaks on pages like /Meeting/ViewMeeting/5) -->
     <script src="~/plugins/chart.js/Chart.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    @* OFFLINE-SAFE: "defer" - used only when the user prints / exports, so they must not hold up app-standard.js and
+       the page scripts when the CDN cannot be reached *@
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" defer></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" defer></script>
     @* jsPDF is already loaded above from ~/js/jspdf.umd.min.js - the second copy from the internet was removed *@
 
     <!--Common Alert-->

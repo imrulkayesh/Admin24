@@ -108,26 +108,54 @@ namespace Admin360.Repositories
 
         // ================================================================ SERVICE TEAM (old dalServiceTeam)
 
+        // team rows; the primary supervisor's details stay in the row (EMPLOYEENAME ...), the full list is in Supervisors.
+        // LEFT JOIN: a team whose primary supervisor is not an employee any more is still listed (YA used INNER JOIN)
         private const string TeamSelect = @"
             SELECT T.ID, T.TEAMNAME, T.BUSINESSCENTERID, T.SERVICECENTERID, T.SUPERVISOR, SC.SERVICECENTERNAME, B.CENTERNAME,
                    D.DESIGNATIONNAME, DE.DEPARTMENTCODE, E.EMPLOYEENAME, E.OFFICEMOBILE, E.OFFICEMAIL
               FROM SC_SERVICETEAM T
              INNER JOIN SC_SERVICECENTER SC ON SC.ID = T.SERVICECENTERID
-             INNER JOIN EM_EMPLOYEE E ON E.STAFFID = T.SUPERVISOR
-             INNER JOIN BS_DESIGNATION D ON D.ID = E.DESIGNATIONID
-             INNER JOIN BS_DEPARTMENT DE ON DE.ID = E.DEPARTMENTID
-             INNER JOIN BS_BUSINESSCENTER B ON B.ID = T.BUSINESSCENTERID";
+              LEFT JOIN EM_EMPLOYEE E ON E.STAFFID = T.SUPERVISOR
+              LEFT JOIN BS_DESIGNATION D ON D.ID = E.DESIGNATIONID
+              LEFT JOIN BS_DEPARTMENT DE ON DE.ID = E.DEPARTMENTID
+              LEFT JOIN BS_BUSINESSCENTER B ON B.ID = T.BUSINESSCENTERID";
+
+        // supervisors of the teams: the list + the primary column (a value YA wrote there is shown too); primary first
+        private const string TeamSupervisorSelect = @"
+            SELECT X.TEAMID, X.STAFFID, E.EMPLOYEENAME, D.DESIGNATIONNAME, DE.DEPARTMENTCODE, E.OFFICEMOBILE,
+                   CASE WHEN X.STAFFID = T.SUPERVISOR THEN 1 ELSE 0 END ISPRIMARY
+              FROM (SELECT TEAMID, STAFFID FROM SC_SERVICETEAMSUPERVISOR
+                    UNION
+                    SELECT ID, SUPERVISOR FROM SC_SERVICETEAM WHERE SUPERVISOR IS NOT NULL) X
+             INNER JOIN SC_SERVICETEAM T ON T.ID = X.TEAMID
+              LEFT JOIN EM_EMPLOYEE E ON E.STAFFID = X.STAFFID
+              LEFT JOIN BS_DESIGNATION D ON D.ID = E.DESIGNATIONID
+              LEFT JOIN BS_DEPARTMENT DE ON DE.ID = E.DEPARTMENTID";
+
+        private static void AttachSupervisors(List<ServiceTeamModel> teams, List<ServiceTeamSupervisorModel> sups)
+        {
+            var byTeam = sups.GroupBy(x => x.TEAMID).ToDictionary(g => g.Key,
+                g => g.OrderByDescending(x => x.ISPRIMARY).ThenBy(x => x.EMPLOYEENAME).ToList());
+            foreach (var t in teams) t.Supervisors = byTeam.TryGetValue(t.ID, out var l) ? l : new List<ServiceTeamSupervisorModel>();
+        }
 
         public List<ServiceTeamModel> GetTeams(int serviceCenterId)
         {
             using var conn = _databaseService.GetConnection();
-            return conn.Query<ServiceTeamModel>(TeamSelect + " WHERE T.SERVICECENTERID = :Sc ORDER BY T.TEAMNAME", new { Sc = serviceCenterId }).ToList();
+            var teams = conn.Query<ServiceTeamModel>(TeamSelect + " WHERE T.SERVICECENTERID = :Sc ORDER BY T.TEAMNAME", new { Sc = serviceCenterId }).ToList();
+            var sups = conn.Query<ServiceTeamSupervisorModel>(TeamSupervisorSelect + " WHERE T.SERVICECENTERID = :Sc", new { Sc = serviceCenterId }).ToList();
+            AttachSupervisors(teams, sups);
+            return teams;
         }
 
         public ServiceTeamModel? GetTeam(int id)
         {
             using var conn = _databaseService.GetConnection();
-            return conn.QueryFirstOrDefault<ServiceTeamModel>(TeamSelect + " WHERE T.ID = :Id", new { Id = id });
+            var team = conn.QueryFirstOrDefault<ServiceTeamModel>(TeamSelect + " WHERE T.ID = :Id", new { Id = id });
+            if (team != null)
+                AttachSupervisors(new List<ServiceTeamModel> { team },
+                    conn.Query<ServiceTeamSupervisorModel>(TeamSupervisorSelect + " WHERE T.ID = :Id", new { Id = id }).ToList());
+            return team;
         }
 
         public List<ServiceOption> GetTeamOptions(int serviceCenterId)
@@ -145,23 +173,55 @@ namespace Admin360.Repositories
                 new { Nm = name, Sc = serviceCenterId, Ex = exceptId }) > 0;
         }
 
-        public int InsertTeam(string name, int serviceCenterId, int businessCenterId, string supervisorStaffId, string staffId)
+        public int InsertTeam(string name, int serviceCenterId, int businessCenterId, List<string> supervisorStaffIds, string staffId)
         {
             using var conn = _databaseService.GetConnection();
-            return conn.Execute(@"
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+            int id = conn.ExecuteScalar<int>("SELECT SQ_SC_SERVICETEAM.NEXTVAL FROM DUAL", transaction: tx);
+            conn.Execute(@"
                 INSERT INTO SC_SERVICETEAM (ID, TEAMNAME, SERVICECENTERID, BUSINESSCENTERID, SUPERVISOR, CREATEDBY)
-                VALUES (SQ_SC_SERVICETEAM.NEXTVAL, :Nm, :Sc, :Bc, :Sup, :StaffId)",
-                new { Nm = name, Sc = serviceCenterId, Bc = businessCenterId, Sup = supervisorStaffId, StaffId = staffId });
+                VALUES (:Id, :Nm, :Sc, :Bc, :Sup, :StaffId)",
+                new { Id = id, Nm = name, Sc = serviceCenterId, Bc = businessCenterId, Sup = supervisorStaffIds[0].Trim(), StaffId = staffId }, tx);
+            WriteSupervisors(conn, tx, id, supervisorStaffIds, staffId);
+            tx.Commit();
+            return 1;
         }
 
-        public int UpdateTeam(int id, string name, int serviceCenterId, int businessCenterId, string supervisorStaffId, string staffId)
+        public int UpdateTeam(int id, string name, int serviceCenterId, int businessCenterId, List<string> supervisorStaffIds, string staffId)
         {
             using var conn = _databaseService.GetConnection();
-            return conn.Execute(@"
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+            int changed = conn.Execute(@"
                 UPDATE SC_SERVICETEAM
                    SET TEAMNAME = :Nm, SERVICECENTERID = :Sc, BUSINESSCENTERID = :Bc, SUPERVISOR = :Sup, UPDATEDBY = :StaffId, UPDATEDATE = SYSDATE
                  WHERE ID = :Id",
-                new { Nm = name, Sc = serviceCenterId, Bc = businessCenterId, Sup = supervisorStaffId, StaffId = staffId, Id = id });
+                new { Nm = name, Sc = serviceCenterId, Bc = businessCenterId, Sup = supervisorStaffIds[0].Trim(), StaffId = staffId, Id = id }, tx);
+            if (changed == 0) { tx.Rollback(); return 0; }
+            WriteSupervisors(conn, tx, id, supervisorStaffIds, staffId);
+            tx.Commit();
+            return changed;
+        }
+
+        // the team's supervisor list = exactly the chosen staff ids: the old rows are replaced in the same transaction as the
+        // team row, then counted - if the rows do not match the choice the whole save is rolled back (nothing half saved)
+        private static void WriteSupervisors(System.Data.IDbConnection conn, System.Data.IDbTransaction tx, int teamId, List<string> staffIds, string byStaffId)
+        {
+            var keep = staffIds.Select(x => (x ?? "").Trim()).Where(x => x.Length > 0)
+                               .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (keep.Count == 0) throw new InvalidOperationException("No supervisor to save.");
+
+            conn.Execute("DELETE FROM SC_SERVICETEAMSUPERVISOR WHERE TEAMID = :Team", new { Team = teamId }, tx);
+            foreach (var staff in keep)
+                conn.Execute(@"
+                    INSERT INTO SC_SERVICETEAMSUPERVISOR (ID, TEAMID, STAFFID, CREATEDBY, CREATEDATE)
+                    VALUES (SQ_SC_SERVICETEAMSUPERVISOR.NEXTVAL, :Team, :Stf, :ActBy, SYSDATE)",
+                    new { Team = teamId, Stf = staff, ActBy = byStaffId }, tx);
+
+            int saved = conn.ExecuteScalar<int>("SELECT COUNT(1) FROM SC_SERVICETEAMSUPERVISOR WHERE TEAMID = :Team", new { Team = teamId }, tx);
+            if (saved != keep.Count)
+                throw new InvalidOperationException($"Supervisors not saved correctly ({saved} of {keep.Count}).");
         }
 
         // ================================================================ TEAM MEMBER (old dalServiceTeam ...TeamMember)

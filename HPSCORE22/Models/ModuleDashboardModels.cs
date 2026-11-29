@@ -11,6 +11,9 @@ namespace AlphaCare.Models
         public string Icon { get; set; } = "fa-solid fa-chart-simple";
         public string Color { get; set; } = "#4f46e5";
         public string? Url { get; set; }        // "~/Controller/Action" (resolved by the controller)
+        // optional: JSON list for the card (columns + rows) -> the card opens it in a pop-up instead of following Url
+        public string? DetailUrl { get; set; }
+        public bool Highlight { get; set; }     // draw attention when the value is not 0 (e.g. something waiting for the user)
     }
 
     public class DashSeries
@@ -57,6 +60,7 @@ namespace AlphaCare.Models
         public List<DashRecent> Recent { get; set; } = new();
         public List<DashAction> Actions { get; set; } = new();
         public string? Note { get; set; }                    // shown when a module has no statistics yet
+        public int? StatColumns { get; set; }                // cards per row on wide screens (null = 3, the default)
         public string UpdatedAt { get; set; } = DateTime.Now.ToString("dd MMM yyyy, hh:mm tt");
     }
 }

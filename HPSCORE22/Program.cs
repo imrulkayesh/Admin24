@@ -49,6 +49,8 @@ builder.Services.AddScoped<IServiceRepository, ServiceRepository>();            
 builder.Services.AddSingleton<ServiceAttachmentStore>();                        // Service item attachments (Service:AttachmentFolder)
 builder.Services.AddScoped<IRegisterKhataRepository, RegisterKhataRepository>();  // Register Khata module (port of YA Pages/RegisterKhata)
 builder.Services.AddHttpClient<HrisStaffService>(c => c.Timeout = TimeSpan.FromSeconds(10)); // HRIS staff check (Register Khata - Issue)
+builder.Services.AddScoped<IHomeDashboardRepository, HomeDashboardRepository>();  // Home dashboard: notices, events, documents, module KPIs
+builder.Services.AddSingleton<HomeDocumentStore>();                              // Home dashboard documents (Home:DocumentFolder)
 
 builder.Services.AddScoped<IModuleDashboardProvider, MeetingDashboardProvider>();
 builder.Services.AddScoped<IModuleDashboardProvider, DispatchDashboardProvider>();

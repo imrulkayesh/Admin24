@@ -168,6 +168,15 @@ namespace AlphaCare.Models
         public string? OFFICEMAIL { get; set; }          // sender mail
         public string? OFFICEMOBILE { get; set; }        // sender mobile
         public string? TOMAIL { get; set; }              // receiver mail (internal receiver only)
+        // dispatch details for the receiver mail (new dispatch)
+        public string? TOUSER { get; set; }              // receiver staff id
+        public string? TONAME { get; set; }              // receiver name from EM_EMPLOYEE
+        public DateTime? CREATEDATE { get; set; }
+        public string? ISSUETYPENAME { get; set; }
+        public int? DIRECTSEND { get; set; }
+        public string? SENDERLOCATION { get; set; }
+        public string? RECEIVERDEPARTMENT { get; set; }
+        public string? RECEIVERADDRESS { get; set; }
         public List<DispatchItemModel> Items { get; set; } = new();
     }
 

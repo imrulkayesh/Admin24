@@ -10,10 +10,15 @@
     <title>@ViewData["Title"]</title>
     <link rel="shortcut icon" href="~/Images/Common/logo.png" />
 
+    @* OFFLINE-SAFE: the login page must work on PCs without internet.
+       - icons: the application's own Font Awesome first (same file as _Layout), the CDN copy only as a non-blocking extra
+       - font:  Inter from Google loads in the background; until then / without internet the system font stack is used *@
+    <link rel="stylesheet" href="~/css/all.min.css" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" media="print" onload="this.media='all'" />
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" /></noscript>
 
     <style>
         :root {
@@ -922,7 +927,8 @@
                     <button type="button" class="gate-view" id="gateView"><i class="fas fa-list"></i> View</button>
                 </div>
 
-                <form id="loginForm" novalidate autocomplete="on">
+                @* method="post": if the script cannot run, the browser must not fall back to GET (which puts the password in the URL) *@
+                <form id="loginForm" method="post" action="@Url.Action("Login", "Accounts")" novalidate autocomplete="on">
                     @Html.AntiForgeryToken()
                     <input type="hidden" id="returnUrl" value="@ViewBag.ReturnUrl" />
 
@@ -987,7 +993,7 @@
                 </div>
             </div>
             <div class="gmodal-footer">
-                <div class="gmodal-note"><i class="fas fa-circle-info"></i><span>Please complete the gate checks for these dispatches by coordinating directly with the gate personnel.</span></div>
+                <div class="gmodal-note"><i class="fas fa-circle-info"></i><span>Please complete the gate check of these dispatches. Contact the gate or Admin if you need help.</span></div>
                 <div class="gmodal-actions">
                     <button type="button" class="gbtn" id="gateCopy" title="Copy all Transaction IDs"><i class="far fa-copy"></i> Copy IDs</button>
                     <button type="button" class="gbtn gbtn-primary" data-gclose>Close</button>
@@ -996,7 +1002,9 @@
         </div>
     </div>
 
-    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    @* OFFLINE-SAFE: jQuery from the application itself (same file as _Layout). It used to come from code.jquery.com;
+       without internet it did not load, the sign-in script below never ran and the Sign In button did nothing. *@
+    <script src="~/js/jquery-3.7.1.min.js"></script>
     <script>
         $(function () {
             var btnHtml = '<i class="fas fa-arrow-right-to-bracket"></i> Sign In';

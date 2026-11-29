@@ -1,11 +1,37 @@
 @* Views/Service/ServiceTeam.cshtml  (old YA: Pages/Service/ServiceTeam.aspx)
-   Setup of SC_SERVICETEAM for one service center: team name + supervisor (employee). Add / edit, no delete (switched off in YA). *@
+   Setup of SC_SERVICETEAM for one service center: team name + one or more supervisors (SC_SERVICETEAMSUPERVISOR).
+   The first supervisor chosen is the primary one (kept in SC_SERVICETEAM.SUPERVISOR for YA). Add / edit, no delete (as YA).
+   Supervisor picker: own searchable multi-select (input + result list + chips). It is NOT a <select>, because app-standard.js
+   turns every <select> into a plain Select2 when the page is ready - that replaced the search and lost the chosen supervisors. *@
 @model AlphaCare.Models.ServiceSetupViewModel
 
 @{
     Layout = "~/Views/Shared/_Layout.cshtml";
     ViewData["Title"] = "Service Team";
 }
+
+<style>
+    .sup-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .sup-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 999px; background: #eef2ff; color: #3730a3; font-size: .8rem; font-weight: 600; }
+        .sup-chip.primary { background: #4f46e5; color: #fff; }
+        .sup-chip button { border: 0; background: rgba(0, 0, 0, .12); color: inherit; width: 20px; height: 20px; border-radius: 50%; font-size: .7rem; line-height: 1; cursor: pointer; }
+    .sup-list { display: flex; flex-direction: column; gap: 3px; }
+    .sup-list .sup-item { white-space: nowrap; }
+    .sup-list .sup-badge { font-size: .65rem; background: #4f46e5; color: #fff; border-radius: 6px; padding: 1px 5px; margin-left: 4px; vertical-align: middle; }
+    /* searchable multi-select of supervisors */
+    .sup-picker { position: relative; }
+    .sup-box { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 40px; padding: 4px 6px; border: 1px solid #ced4da; border-radius: 6px; background: #fff; cursor: text; }
+        .sup-box:focus-within { border-color: #818cf8; box-shadow: 0 0 0 .2rem rgba(79, 70, 229, .15); }
+        .sup-box input { flex: 1; min-width: 180px; border: 0; outline: 0; padding: 4px; font-size: .9rem; background: transparent; }
+    .sup-results { position: absolute; z-index: 1060; left: 0; right: 0; top: 100%; margin-top: 2px; max-height: 260px; overflow-y: auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 10px 24px rgba(15, 23, 42, .12); display: none; }
+        .sup-results.show { display: block; }
+        .sup-results .sup-opt { padding: 7px 10px; font-size: .85rem; cursor: pointer; border-bottom: 1px solid #f1f5f9; }
+            .sup-results .sup-opt:last-child { border-bottom: 0; }
+            .sup-results .sup-opt.active, .sup-results .sup-opt:hover { background: #eef2ff; }
+            .sup-results .sup-opt.added { color: #94a3b8; cursor: default; }
+            .sup-results .sup-opt b { color: #3730a3; }
+        .sup-results .sup-info { padding: 8px 10px; font-size: .8rem; color: #64748b; }
+</style>
 
 <div class="sd-page" data-smart-page>
     <div class="card shadow-sm border-0">
@@ -38,21 +64,27 @@
                         }
                     </select>
                 </div>
-                <div class="col-md-3">
+                <div class="col-md-6">
                     <label for="fName" class="form-label fw-semibold">Team Name <span class="text-danger">*</span></label>
                     <input type="text" id="fName" class="form-control" maxlength="100" />
                 </div>
-                <div class="col-md-3">
-                    <label for="fStaff" class="form-label fw-semibold">Supervisor Staff ID <span class="text-danger">*</span></label>
-                    <input type="text" id="fStaff" class="form-control" list="dlEmp" placeholder="Type ID or name" />
-                    <div class="small text-muted mt-1" id="fEmpInfo"></div>
+                <div class="col-12">
+                    <label for="fSup" class="form-label fw-semibold">Supervisors <span class="text-danger">*</span>
+                        <span class="small text-muted fw-normal">(search by staff ID or name; the first one is the primary supervisor)</span></label>
+                    <div class="sup-picker" id="supPicker">
+                        <div class="sup-box" id="supBox">
+                            <span class="sup-chips m-0" id="supChips"></span>
+                            <input type="text" id="fSup" autocomplete="off" placeholder="Type staff ID or name..." aria-autocomplete="list" aria-controls="supResults" />
+                        </div>
+                        <div class="sup-results" id="supResults" role="listbox"></div>
+                    </div>
+                    <div class="small text-muted mt-1" id="supHint">0 supervisor(s) selected</div>
                 </div>
                 <div class="col-12 d-flex gap-2">
                     <button type="submit" class="btn btn-primary"><i class="fas fa-floppy-disk me-1"></i><span id="fSaveText">Save</span></button>
                     <button type="button" class="btn btn-outline-secondary" id="fReset"><i class="fas fa-rotate me-1"></i>Refresh</button>
                 </div>
             </form>
-            <datalist id="dlEmp"></datalist>
 
             <div class="sd-tools">
                 <div class="input-group grow">
@@ -70,24 +102,40 @@
                             <tr>
                                 <th class="text-center">Action</th>
                                 <th class="sortable" data-sort="name">Team<i class="fas fa-sort arr"></i></th>
-                                <th class="sortable" data-sort="sup">Supervisor<i class="fas fa-sort arr"></i></th>
-                                <th>Designation</th><th>Department</th><th>Mobile</th><th>Email</th><th>Service Center</th><th>Location</th>
+                                <th class="sortable" data-sort="sup">Supervisors<i class="fas fa-sort arr"></i></th>
+                                <th>Designation</th><th>Department</th><th>Mobile</th><th>Service Center</th><th>Location</th>
                             </tr>
                         </thead>
                         <tbody>
                             @{ int idx = 0; }
                             @foreach (var t in Model.TeamRows)
                             {
-                                <tr data-search="@($"{t.TEAMNAME} {t.SUPERVISOR} {t.EMPLOYEENAME} {t.DEPARTMENTCODE}".ToLower())" data-i="@(idx++)"
-                                    data-k-name="@((t.TEAMNAME ?? "").ToLower())" data-k-sup="@((t.EMPLOYEENAME ?? "").ToLower())"
-                                    data-id="@t.ID" data-name="@t.TEAMNAME" data-staff="@t.SUPERVISOR">
+                                var sups = t.Supervisors;
+                                var supJson = System.Text.Json.JsonSerializer.Serialize(sups.Select(x => new { id = x.STAFFID, text = x.STAFFID + " - " + (x.EMPLOYEENAME ?? "") }));
+                                string supSearch = string.Join(" ", sups.Select(x => x.STAFFID + " " + x.EMPLOYEENAME));
+                                <tr data-search="@($"{t.TEAMNAME} {supSearch} {t.DEPARTMENTCODE}".ToLower())" data-i="@(idx++)"
+                                    data-k-name="@((t.TEAMNAME ?? "").ToLower())" data-k-sup="@((sups.FirstOrDefault()?.EMPLOYEENAME ?? "").ToLower())"
+                                    data-id="@t.ID" data-name="@t.TEAMNAME" data-sups="@supJson">
                                     <td class="text-center" data-label="Action"><div class="sd-cell"><button type="button" class="sd-btn" title="Edit" data-act="edit"><i class="fas fa-pen"></i></button></div></td>
                                     <td data-label="Team"><div class="sd-cell">@t.TEAMNAME</div></td>
-                                    <td data-label="Supervisor"><div class="sd-cell">@t.EMPLOYEENAME<span class="sd-sub">@t.SUPERVISOR</span></div></td>
-                                    <td data-label="Designation"><div class="sd-cell">@t.DESIGNATIONNAME</div></td>
-                                    <td data-label="Department"><div class="sd-cell">@t.DEPARTMENTCODE</div></td>
-                                    <td data-label="Mobile" class="text-nowrap"><div class="sd-cell">@(string.IsNullOrWhiteSpace(t.OFFICEMOBILE) ? "-" : t.OFFICEMOBILE)</div></td>
-                                    <td data-label="Email"><div class="sd-cell">@(string.IsNullOrWhiteSpace(t.OFFICEMAIL) ? "-" : t.OFFICEMAIL)</div></td>
+                                    <td data-label="Supervisors">
+                                        <div class="sd-cell sup-list">
+                                            @if (sups.Count == 0)
+                                            {
+                                                <span class="text-muted">-</span>
+                                            }
+                                            @foreach (var x in sups)
+                                            {
+                                                <span class="sup-item">@(x.EMPLOYEENAME ?? "(not an employee)") <span class="sd-sub d-inline">@x.STAFFID</span>@if (x.ISPRIMARY == 1)
+                                                    {
+                                                        <span class="sup-badge" title="Primary supervisor">Primary</span>
+                                                    }</span>
+                                            }
+                                        </div>
+                                    </td>
+                                    <td data-label="Designation"><div class="sd-cell sup-list">@foreach (var x in sups) { <span class="sup-item">@(x.DESIGNATIONNAME ?? "-")</span> }</div></td>
+                                    <td data-label="Department"><div class="sd-cell sup-list">@foreach (var x in sups) { <span class="sup-item">@(x.DEPARTMENTCODE ?? "-")</span> }</div></td>
+                                    <td data-label="Mobile" class="text-nowrap"><div class="sd-cell sup-list">@foreach (var x in sups) { <span class="sup-item">@(string.IsNullOrWhiteSpace(x.OFFICEMOBILE) ? "-" : x.OFFICEMOBILE)</span> }</div></td>
                                     <td data-label="Service Center"><div class="sd-cell">@t.SERVICECENTERNAME</div></td>
                                     <td data-label="Location"><div class="sd-cell">@t.CENTERNAME</div></td>
                                 </tr>
@@ -109,7 +157,7 @@
             var $ = function (id) { return document.getElementById(id); };
             var J = window.jQuery;
             var U = { base: '@Url.Action("ServiceTeam", "Service")', sc: '@Url.Action("ServiceCenters", "Service")', save: '@Url.Action("SaveServiceTeam", "Service")',
-                      search: '@Url.Action("SearchEmployee", "Service")', emp: '@Url.Action("GetEmployee", "Service")' };
+                      search: '@Url.Action("SearchEmployee", "Service")' };
             function editing() { return $('fId').value !== '0'; }
             function go(q) { location.href = U.base + '?' + new URLSearchParams(q).toString(); }
             function fillSc(list) { var s = $('fSc'); s.innerHTML = '<option value="0">-- Select --</option>'; list.forEach(function (o) { s.add(new Option(o.name, o.id)); }); J(s).trigger('change.select2'); }
@@ -119,38 +167,121 @@
             });
             J($('fSc')).on('change', function () { if (!editing()) go({ centerId: $('fCenter').value, serviceCenterId: this.value }); });
 
-            /* supervisor auto complete (old AutoCompleteExtender + tbxStaffID_TextChanged) */
-            var t = null;
-            $('fStaff').addEventListener('input', function () {
-                clearTimeout(t); var q = this.value.trim(); if (q.length < 2) return;
-                t = setTimeout(function () {
-                    fetch(U.search + '?term=' + encodeURIComponent(q), { credentials: 'same-origin' }).then(function (r) { return r.json(); })
-                        .then(function (l) { $('dlEmp').innerHTML = l.map(function (s) { return '<option value="' + SD.esc(s) + '"></option>'; }).join(''); }).catch(function () { });
-                }, 250);
-            });
-            function loadEmp() {
-                var v = $('fStaff').value.trim(); if (!v) { $('fEmpInfo').textContent = ''; return; }
-                fetch(U.emp + '?staffId=' + encodeURIComponent(v), { credentials: 'same-origin' }).then(function (r) { return r.json(); })
-                    .then(function (e) {
-                        if (!e.found) { $('fEmpInfo').textContent = 'Employee not found.'; return; }
-                        $('fStaff').value = e.staffId; $('fEmpInfo').textContent = [e.name, e.designation, e.mobile, e.email].filter(Boolean).join(' · ');
-                    }).catch(function () { });
+            // employee search text "STAFFID-CENTER-DEPT-DESIGNATION-NAME" -> { id: STAFFID, text }
+            function toItem(s) { var id = String(s).split('-')[0].trim(); return { id: id, text: s }; }
+
+            /* ===================== supervisor picker (searchable multi-select) ===================== */
+            // chosen = the list that is posted: [{ id: STAFFID, text, label }]; the first one is the primary supervisor
+            var chosen = [], results = [], active = -1, timer = null, lastQuery = '';
+            var box = $('supBox'), input = $('fSup'), list = $('supResults');
+            function draw() {
+                $('supChips').innerHTML = chosen.map(function (x, i) {
+                    return '<span class="sup-chip' + (i === 0 ? ' primary' : '') + '" data-i="' + i + '" title="' + SD.esc(x.text) + (i === 0 ? ' (primary)' : '') + '">' +
+                        SD.esc(x.label) + ' <button type="button" title="Remove" aria-label="Remove">&times;</button></span>';
+                }).join('');
+                $('supHint').textContent = chosen.length + ' supervisor(s) selected' + (chosen.length ? ' - primary: ' + chosen[0].label : '');
             }
-            $('fStaff').addEventListener('change', loadEmp);
+            function isChosen(id) { return chosen.some(function (c) { return c.id.toLowerCase() === String(id).toLowerCase(); }); }
+            // "STAFFID-CENTER-DEPT-DESIGNATION-NAME" -> id + short label "STAFFID - NAME"
+            function toItem(s) {
+                var parts = String(s).split('-'), id = parts[0].trim();
+                var name = parts.length > 1 ? parts[parts.length - 1].trim() : '';
+                return { id: id, text: String(s), label: name ? id + ' - ' + name : id };
+            }
+            function hide() { list.classList.remove('show'); active = -1; }
+            function add(item) {
+                if (!item || !item.id) return;
+                if (isChosen(item.id)) SD.toast(item.label + ' is already added.', true);      // close the list either way
+                else { chosen.push(item); draw(); }
+                input.value = ''; hide(); input.focus();
+            }
+            function showResults(items, q) {
+                results = items; active = -1;
+                if (!items.length) { list.innerHTML = '<div class="sup-info">No employee found for "' + SD.esc(q) + '".</div>'; list.classList.add('show'); return; }
+                list.innerHTML = items.map(function (it, i) {
+                    var taken = isChosen(it.id);
+                    return '<div class="sup-opt' + (taken ? ' added' : '') + '" role="option" data-i="' + i + '"><b>' + SD.esc(it.id) + '</b> ' +
+                        SD.esc(it.text.substring(it.id.length).replace(/^-/, '').replace(/-/g, ' · ')) + (taken ? ' (added)' : '') + '</div>';
+                }).join('');
+                list.classList.add('show');
+            }
+            function search(q) {
+                lastQuery = q;
+                list.innerHTML = '<div class="sup-info">Searching...</div>'; list.classList.add('show');
+                fetch(U.search + '?term=' + encodeURIComponent(q), { credentials: 'same-origin' })
+                    .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+                    .then(function (l) { if (q === lastQuery) showResults((l || []).map(toItem), q); })
+                    .catch(function () { list.innerHTML = '<div class="sup-info">Search failed. Please try again.</div>'; });
+            }
+            function setActive(i) {
+                var opts = list.querySelectorAll('.sup-opt'); if (!opts.length) return;
+                active = (i + opts.length) % opts.length;
+                opts.forEach(function (o, k) { o.classList.toggle('active', k === active); });
+                opts[active].scrollIntoView({ block: 'nearest' });
+            }
+            input.addEventListener('input', function () {
+                clearTimeout(timer); var q = input.value.trim();
+                if (q.length < 2) { hide(); return; }
+                timer = setTimeout(function () { search(q); }, 250);
+            });
+            input.addEventListener('keydown', function (e) {
+                if (e.key === 'ArrowDown') { e.preventDefault(); setActive(active + 1); }
+                else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(active - 1); }
+                else if (e.key === 'Enter') {
+                    e.preventDefault();                       // Enter in the search box never submits the form
+                    if (active >= 0 && results[active]) add(results[active]);
+                    else if (results.length === 1) add(results[0]);
+                }
+                else if (e.key === 'Escape') hide();
+                else if (e.key === 'Backspace' && !input.value && chosen.length) { chosen.pop(); draw(); }
+            });
+            list.addEventListener('mousedown', function (e) {           // mousedown: runs before the input loses focus
+                var o = e.target.closest('.sup-opt'); if (!o) return;
+                e.preventDefault(); add(results[+o.dataset.i]);
+            });
+            box.addEventListener('click', function (e) {
+                var b = e.target.closest('.sup-chip button');
+                if (b) { chosen.splice(+b.closest('.sup-chip').dataset.i, 1); draw(); return; }
+                input.focus();
+            });
+            document.addEventListener('click', function (e) { if (!$('supPicker').contains(e.target)) hide(); });
+            draw();
+
+            var picker = {
+                values: function () { return chosen.map(function (c) { return c.id; }); },
+                set: function (items) {
+                    chosen = (items || []).map(function (x) { return { id: String(x.id), text: x.text || String(x.id), label: x.text || String(x.id) }; });
+                    draw();
+                }
+            };
 
             document.querySelectorAll('.sd-btn[data-act="edit"]').forEach(function (b) {
                 b.addEventListener('click', function () {
                     var d = b.closest('tr').dataset;
-                    $('fId').value = d.id; $('fName').value = d.name || ''; $('fStaff').value = d.staff || '';
-                    $('fSaveText').textContent = 'Update'; loadEmp(); window.scrollTo({ top: 0, behavior: 'smooth' });
+                    $('fId').value = d.id; $('fName').value = d.name || '';
+                    var items = []; try { items = JSON.parse(d.sups || '[]'); } catch (e) { }
+                    picker.set(items);
+                    $('fSaveText').textContent = 'Update'; window.scrollTo({ top: 0, behavior: 'smooth' });
                 });
             });
             $('fReset').addEventListener('click', function () { go({ centerId: '@Model.CenterId', serviceCenterId: '@Model.ServiceCenterId' }); });
             $('fm').addEventListener('submit', function (e) {
                 e.preventDefault();
-                SD.post(U.save, { id: $('fId').value, name: $('fName').value.trim(), centerId: $('fCenter').value, serviceCenterId: $('fSc').value, supervisorStaffId: $('fStaff').value.trim() })
-                  .then(function (res) { SD.toast(res.message, !res.success); if (res.success) setTimeout(function () { go({ centerId: $('fCenter').value, serviceCenterId: $('fSc').value }); }, 800); })
-                  .catch(function () { SD.toast('Server error. Please try again.', true); });
+                var sups = picker.values();
+                if (!$('fName').value.trim()) { SD.toast('Enter Team Name', true); return; }
+                if (!sups.length) { SD.toast('Select at least one Supervisor.', true); return; }
+                var data = { id: $('fId').value, name: $('fName').value.trim(), centerId: $('fCenter').value, serviceCenterId: $('fSc').value };
+                // List<string> binding: supervisorStaffIds[0], [1], ... (order kept: the first is the primary supervisor)
+                sups.forEach(function (v, i) { data['supervisorStaffIds[' + i + ']'] = v; });
+                var btn = e.submitter || $('fm').querySelector('button[type="submit"]'), html = btn.innerHTML;
+                SD.lock(btn, editing() ? 'Updating...' : 'Saving...');
+                SD.post(U.save, data)
+                  .then(function (res) {
+                      SD.toast(res.message, !res.success);
+                      if (res.success) setTimeout(function () { go({ centerId: $('fCenter').value, serviceCenterId: $('fSc').value }); }, 900);
+                      else { btn.disabled = false; btn.innerHTML = html; }
+                  })
+                  .catch(function () { btn.disabled = false; btn.innerHTML = html; SD.toast('Server error. Please try again.', true); });
             });
         })();
     </script>

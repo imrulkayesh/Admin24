@@ -314,6 +314,29 @@ namespace QCMS.Controllers
 
         private bool CanManage(long id) => In(ServiceList.AdminUnassigned, id) || In(ServiceList.AdminAssigned, id);
 
+        // the active assignment of a request (Assign pop-up opened with "Change": keeps the saved values instead of today's date)
+        [HttpGet]
+        public IActionResult AssignmentInfo(long id)
+        {
+            if (!CanManage(id)) return Fail("This request is not in your assign list any more.");
+            var req = _repo.GetRequestDetails(id);
+            if (req == null) return Fail("Request not found.");
+            int current = (req.FRDSERVICECENTERID ?? 0) > 0 ? req.FRDSERVICECENTERID!.Value : req.SERVICECENTERID ?? 0;
+            var a = _repo.GetActiveAssign(id);
+            return Json(new
+            {
+                success = true,
+                assigned = a != null,
+                serviceCenterId = current,
+                teamId = a?.TEAMID ?? 0,
+                memberStaffId = a?.TEAMMEMBERID,
+                startDate = a?.STARTDATE?.ToString("yyyy-MM-dd"),
+                startHour = a?.STARTTIME,
+                endDate = a?.ENDDATE?.ToString("yyyy-MM-dd"),
+                endHour = a?.ENDTIME
+            });
+        }
+
         // old btnAssign_Click (mpAssign)
         [HttpPost]
         [ValidateAntiForgeryToken]
@@ -327,6 +350,8 @@ namespace QCMS.Controllers
             if (!TryDate(startDate, out DateTime sd)) errors.Add("Enter Start Date");
             if (!TryDate(endDate, out DateTime ed)) errors.Add("Enter End Date");
             if (!(TryHour(startHour, out string sh) & TryHour(endHour, out string eh))) errors.Add("Select the Time.");   // & = both always parsed
+            if (errors.Count == 0 && sd.Date.AddHours(int.Parse(sh)) > ed.Date.AddHours(int.Parse(eh)))
+                errors.Add("End Date / Time must not be before Start Date / Time.");
             if (errors.Count > 0) return Fail(string.Join(" ", errors));
 
             if (!CanManage(id)) return Fail("This request is not approved or not in your assign list any more.");

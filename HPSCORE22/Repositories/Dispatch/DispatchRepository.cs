@@ -583,10 +583,14 @@ namespace Admin360.Repositories
             using var conn = _databaseService.GetConnection();
             const string sql = @"
                 SELECT D.ID, D.TRANSACTIONID, D.CREATEDBY, D.BUSINESSCENTER, D.RECEIVERNAME, D.RECEIVERMOBILE,
-                       FE.EMPLOYEENAME, FE.OFFICEMAIL, FE.OFFICEMOBILE, TE.OFFICEMAIL TOMAIL
+                       FE.EMPLOYEENAME, FE.OFFICEMAIL, FE.OFFICEMOBILE, TE.OFFICEMAIL TOMAIL,
+                       D.TOUSER, TE.EMPLOYEENAME TONAME, D.CREATEDATE, I.ISSUETYPENAME, D.DIRECTSEND,
+                       SB.CENTERNAME SENDERLOCATION, D.RECEIVERDEPARTMENT, D.RECEIVERADDRESS
                   FROM DP_DISPATCH D
                  INNER JOIN EM_EMPLOYEE FE ON FE.STAFFID = D.FROMUSER
                   LEFT OUTER JOIN EM_EMPLOYEE TE ON TE.STAFFID = D.TOUSER
+                  LEFT OUTER JOIN DP_ISSUETYPE I ON I.ID = D.ISSUETYPEID
+                  LEFT OUTER JOIN BS_BUSINESSCENTER SB ON SB.ID = D.SENDBUSINESSCENTERID
                  WHERE D.ID = :Id";
             var info = conn.QueryFirstOrDefault<DispatchMailInfoModel>(sql, new { Id = dispatchId });
             if (info != null) info.Items = GetItems(dispatchId);
@@ -611,7 +615,7 @@ namespace Admin360.Repositories
         // ================================================================ PHASE 2: PRINT LABEL
 
         // old ApprovedList: D.STATUSID > 1 AND D.GATEPASS >= 0 AND (CREATEDBY = me OR FROMUSER = me), last 180 days
-        private const string PrintRule = " D.STATUSID > 1 AND D.GATEPASS >= 0 AND (D.CREATEDBY = :S1 OR D.FROMUSER = :S2) ";
+        private const string PrintRule = " D.STATUSID > 1 AND D.STATUSID != 99  AND D.GATEPASS >= 0 AND (D.CREATEDBY = :S1 OR D.FROMUSER = :S2) ";
 
         public List<DispatchListItemModel> GetPrintList(string staffId)
         {

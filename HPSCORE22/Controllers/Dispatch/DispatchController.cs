@@ -987,6 +987,16 @@ namespace QCMS.Controllers
                 foreach (var to in _repo.GetApproverMails(info.CREATEDBY ?? ""))
                     ok &= await SendAsync(to, forApprover);
                 ok &= await SendAsync(info.OFFICEMAIL, DispatchMailBuilder.NewForSender(info, AbsoluteUrl(nameof(ViewDispatch), dispatchId)));
+
+                // the receiver (an employee - EM_EMPLOYEE.OFFICEMAIL of DP_DISPATCH.TOUSER); none for an outside receiver.
+                // Not sent twice when the sender sends to himself.
+                if (!string.IsNullOrWhiteSpace(info.TOMAIL)
+                    && !string.Equals(info.TOMAIL.Trim(), (info.OFFICEMAIL ?? "").Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    bool sent = await SendAsync(info.TOMAIL, DispatchMailBuilder.NewForReceiver(info, AbsoluteUrl(nameof(ViewDispatch), dispatchId)));
+                    if (!sent) _logger.LogWarning("Dispatch mail to the receiver failed. DispatchId={DispatchId} To={To}", dispatchId, info.TOMAIL);
+                    ok &= sent;
+                }
                 return ok;
             }
             catch (Exception ex)

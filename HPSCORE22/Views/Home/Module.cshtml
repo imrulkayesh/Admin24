@@ -38,9 +38,10 @@
 
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/v4-shims.min.css" />
+@* OFFLINE-SAFE: web font / CDN icons load in the background (layout already has the local Font Awesome) *@
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'" />
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" media="print" onload="this.media='all'" />
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/v4-shims.min.css" media="print" onload="this.media='all'" />
 
 <style>
     .md-page {
@@ -990,6 +991,61 @@
             display: none;
         }
     }
+
+    /* ===== clickable cards (DashStat.DetailUrl) + detail pop-up ===== */
+    .md-stat-grid[data-cols="4"] { grid-template-columns: repeat(4,minmax(0,1fr)); }
+    button.md-sc { width: 100%; text-align: left; font: inherit; cursor: pointer; }
+        button.md-sc:hover { transform: translateY(-3px); box-shadow: 0 14px 26px -16px rgba(30,41,59,.45); border-color: color-mix(in srgb, var(--sc) 45%, var(--md-border)); }
+        button.md-sc:focus-visible { outline: 3px solid color-mix(in srgb, var(--sc) 55%, white); outline-offset: 2px; }
+        button.md-sc:active { transform: translateY(-1px); }
+    .md-sc .sgo { position: absolute; right: 12px; bottom: 10px; font-size: .68rem; font-weight: 600; color: var(--sc); opacity: .75; transition: opacity .2s, transform .2s; }
+    button.md-sc:hover .sgo { opacity: 1; transform: translateX(2px); }
+    .md-sc.hot { background: linear-gradient(135deg, color-mix(in srgb, var(--sc) 7%, white), #fff 60%); border-color: color-mix(in srgb, var(--sc) 35%, var(--md-border)); }
+        .md-sc.hot .si::after { content: ""; position: absolute; top: 12px; left: 48px; width: 9px; height: 9px; border-radius: 50%; background: var(--sc); box-shadow: 0 0 0 0 color-mix(in srgb, var(--sc) 55%, transparent); animation: mdPulse 1.8s infinite; }
+    @@keyframes mdPulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--sc) 55%, transparent); } 70% { box-shadow: 0 0 0 9px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+    .md-two.solo { grid-template-columns: 1fr; }
+    /* 4 cards per row: a last row of 3 is filled by letting its last card take 2 columns (no empty slot) */
+    @@media (min-width: 577px) { .md-stat-grid[data-cols="4"] > .md-sc:last-child:nth-child(4n+3) { grid-column: span 2; } }
+
+    .md-dlg { position: fixed; inset: 0; z-index: 1055; display: none; align-items: center; justify-content: center; padding: 16px; }
+        .md-dlg.show { display: flex; }
+    .md-dlg-back { position: absolute; inset: 0; background: rgba(15,23,42,.55); backdrop-filter: blur(2px); animation: mdFade .2s ease both; }
+    .md-dlg-box { position: relative; width: 100%; max-width: 980px; max-height: calc(100vh - 32px); display: flex; flex-direction: column; background: #fff; border-radius: 18px; box-shadow: 0 24px 60px rgba(15,23,42,.35); overflow: hidden; animation: mdRise .25s ease both; }
+    .md-dlg-head { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--md-border); }
+        .md-dlg-head .si { width: 40px; height: 40px; flex: none; border-radius: 12px; display: grid; place-items: center; color: var(--sc); background: color-mix(in srgb, var(--sc) 12%, white); }
+        .md-dlg-head h4 { margin: 0; font-size: 1.02rem; font-weight: 700; }
+        .md-dlg-head small { display: block; color: var(--md-muted); font-size: .78rem; }
+        .md-dlg-head .cnt { margin-left: 6px; padding: 1px 9px; border-radius: 999px; font-size: .74rem; font-weight: 700; color: #fff; background: var(--sc); vertical-align: middle; }
+    .md-dlg-x { margin-left: auto; width: 34px; height: 34px; border: 0; border-radius: 10px; background: transparent; color: var(--md-muted); font-size: 1.05rem; cursor: pointer; }
+        .md-dlg-x:hover { background: #f1f5f9; color: #0f172a; }
+    .md-dlg-tools { display: flex; gap: 10px; align-items: center; padding: 10px 18px; border-bottom: 1px solid #f1f5f9; flex-wrap: wrap; }
+        .md-dlg-tools input { flex: 1; min-width: 200px; border: 1px solid var(--md-border); border-radius: 10px; padding: 7px 12px 7px 34px; font-size: .86rem; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.5'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 11px center; }
+            .md-dlg-tools input:focus { outline: none; border-color: #a5b4fc; box-shadow: 0 0 0 3px rgba(99,102,241,.15); }
+        .md-dlg-tools .shown { font-size: .78rem; color: var(--md-muted); white-space: nowrap; }
+    .md-dlg-body { overflow: auto; flex: 1; min-height: 120px; -webkit-overflow-scrolling: touch; }
+    .md-dtable { width: 100%; min-width: 640px; border-collapse: separate; border-spacing: 0; font-size: .84rem; }
+        .md-dtable th { position: sticky; top: 0; z-index: 1; background: #f8fafc; color: #475569; text-align: left; font-size: .72rem; text-transform: uppercase; letter-spacing: .03em; font-weight: 700; padding: 10px 12px; border-bottom: 1px solid var(--md-border); white-space: nowrap; }
+        .md-dtable td { padding: 9px 12px; border-bottom: 1px solid #f1f5f9; vertical-align: top; }
+        .md-dtable tbody tr { cursor: pointer; transition: background .12s; }
+            .md-dtable tbody tr:hover td { background: #f5f3ff; }
+        .md-dtable .tx { font-weight: 700; color: #4338ca; white-space: nowrap; }
+        .md-dtable .nw { white-space: nowrap; }
+        .md-dtable .sub { display: block; color: #94a3b8; font-size: .75rem; }
+        .md-dtable .num { text-align: right; font-weight: 600; }
+        .md-dtable .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: .72rem; font-weight: 700; color: var(--pc); background: color-mix(in srgb, var(--pc) 12%, white); white-space: nowrap; }
+    .md-dlg-empty { padding: 40px 16px; text-align: center; color: var(--md-muted); }
+        .md-dlg-empty i { display: block; font-size: 1.8rem; margin-bottom: 8px; opacity: .5; }
+    .md-dlg-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 11px 18px; border-top: 1px solid var(--md-border); background: #fafafa; flex-wrap: wrap; font-size: .8rem; color: var(--md-muted); }
+        .md-dlg-foot a { font-weight: 600; text-decoration: none; }
+    body.md-dlg-open { overflow: hidden; }
+    @@keyframes mdFade { from { opacity: 0 } to { opacity: 1 } }
+    @@media (max-width: 1200px) { .md-stat-grid[data-cols="4"] { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+    @@media (max-width: 576px) {
+        .md-stat-grid[data-cols="4"] { grid-template-columns: 1fr; }
+        .md-dlg { padding: 8px; align-items: flex-end; }
+        .md-dlg-box { max-height: 92vh; border-radius: 16px; }
+        .md-dlg-head, .md-dlg-tools, .md-dlg-foot { padding-left: 12px; padding-right: 12px; }
+    }
 </style>
 
 <main class="app-main">
@@ -1005,7 +1061,7 @@
             </div>
 
             <!-- HERO -->
-            <section class="md-hero">
+           @*  <section class="md-hero">
                 <div class="md-hero-left">
                     <div class="ico"><i class="@Ico(Model.Module.ICON, "fa fa-folder")"></i></div>
                     <div>
@@ -1017,10 +1073,10 @@
                     <div class="md-stat"><b>@groups.Count</b><span>MENU GROUPS</span></div>
                     <div class="md-stat"><b>@totalItems</b><span>MENU ITEMS</span></div>
                 </div>
-            </section>
+            </section> *@
 
             <!-- 4 QUICK MENUS -->
-        @*     @if (quick.Count > 0)
+            @if (quick.Count > 0)
             {
                 <div class="md-qm">
                     @for (int q = 0; q < quick.Count; q++)
@@ -1032,7 +1088,7 @@
                         </a>
                     }
                 </div>
-            } *@
+            }
 
             <!-- QUICK ACCESS -->
            @*  <div class="md-bar">
@@ -1093,11 +1149,29 @@
                 <div class="md-chart-grid" id="mdCharts"></div>
                 <div class="md-two" id="mdBottom" style="display:none">
                     <div class="md-panel"><h3><i class="fas fa-clock-rotate-left" style="color:#7c3aed"></i><span id="mdRecTitle">Recent Activities</span></h3><div id="mdRecent"></div></div>
-                    <div class="md-panel"><h3><i class="fas fa-bolt" style="color:#f59e0b"></i>Quick Actions</h3><div class="md-qa" id="mdActions"></div></div>
+                    <div class="md-panel" id="mdActionsPanel"><h3><i class="fas fa-bolt" style="color:#f59e0b"></i>Quick Actions</h3><div class="md-qa" id="mdActions"></div></div>
                 </div>
             </div>
 
         </div>
+<!-- detail pop-up of a clickable card (DashStat.DetailUrl) -->
+<div class="md-dlg" id="mdDlg" role="dialog" aria-modal="true" aria-labelledby="mdDlgTitle" aria-hidden="true">
+    <div class="md-dlg-back" data-close></div>
+    <div class="md-dlg-box">
+        <div class="md-dlg-head">
+            <span class="si"><i id="mdDlgIcon"></i></span>
+            <div><h4 id="mdDlgTitle"></h4><small id="mdDlgSub"></small></div>
+            <button type="button" class="md-dlg-x" data-close aria-label="Close"><i class="fas fa-xmark"></i></button>
+        </div>
+        <div class="md-dlg-tools">
+            <input type="search" id="mdDlgSearch" placeholder="Search transaction, receiver, issue type..." autocomplete="off" aria-label="Search the list" />
+            <span class="shown" id="mdDlgShown"></span>
+        </div>
+        <div class="md-dlg-body" id="mdDlgBody" tabindex="0"></div>
+        <div class="md-dlg-foot"><span id="mdDlgNote">Click a row to open the dispatch.</span><a id="mdDlgMore" href="#" style="display:none"></a></div>
+    </div>
+</div>
+
     </div>
 </main>
 
@@ -1170,10 +1244,15 @@
 
         function renderStats(list) {
             document.getElementById('mdStats').innerHTML = list.map(function (s, i) {
-                var tag = s.url && s.url !== '#' ? 'a' : 'div';
-                return '<' + tag + ' class="md-sc"' + (tag === 'a' ? href(s.url) : '') + ' style="--sc:' + color(s.color) + ';animation-delay:' + (i * 40) + 'ms">' +
+                var detail = s.detailUrl && s.detailUrl !== '#';
+                var tag = detail ? 'button' : (s.url && s.url !== '#' ? 'a' : 'div');
+                var attrs = detail ? ' type="button" data-detail="' + esc(s.detailUrl) + '" data-title="' + esc(s.title) + '" data-icon="' + esc(s.icon) + '" aria-haspopup="dialog" title="Show the ' + esc(s.title) + ' list"'
+                          : (tag === 'a' ? href(s.url) : '');
+                var hot = s.highlight && Number(s.value) > 0 ? ' hot' : '';
+                return '<' + tag + ' class="md-sc' + hot + '"' + attrs + ' style="--sc:' + color(s.color) + ';animation-delay:' + (i * 40) + 'ms">' +
                     '<span class="si"><i class="' + esc(s.icon) + '"></i></span><div><div class="sv">' + esc(s.value) + '</div><div class="st">' + esc(s.title) + '</div>' +
-                    (s.sub ? '<div class="ss">' + esc(s.sub) + '</div>' : '') + '</div></' + tag + '>';
+                    (s.sub ? '<div class="ss">' + esc(s.sub) + '</div>' : '') + '</div>' +
+                    (detail ? '<span class="sgo">View details <i class="fas fa-arrow-right"></i></span>' : '') + '</' + tag + '>';
             }).join('');
             countUp();
         }
@@ -1235,6 +1314,9 @@
                     '</div><div class="rs">' + esc(r.sub) + '</div></div><div class="rb">' + (r.status ? '<span class="md-pill">' + esc(r.status) + '</span>' : '') +
                     (r.meta ? '<div class="rs" style="margin-top:3px">' + esc(r.meta) + '</div>' : '') + '</div></a>';
             }).join('') : '<div class="md-err" style="border:0">No recent activity.</div>';
+            var hasActions = !!(d.actions && d.actions.length);
+            document.getElementById('mdActionsPanel').style.display = hasActions ? '' : 'none';
+            document.getElementById('mdBottom').classList.toggle('solo', !hasActions);
             document.getElementById('mdActions').innerHTML = (d.actions || []).map(function (a) {
                 return '<a' + href(a.url) + ' style="--ac:' + color(a.color) + '"><i class="' + esc(a.icon) + '"></i>' + esc(a.title) + '</a>';
             }).join('');
@@ -1251,6 +1333,8 @@
                 .then(function (r) { if (!r.ok) return r.json().catch(function () { return {}; }).then(function (j) { throw new Error(j.detail || j.Detail || r.status); }); return r.json(); })
                 .then(function (d) {
                     d = camel(d);
+                    var grid = document.getElementById('mdStats');
+                    if (d.statColumns) grid.setAttribute('data-cols', d.statColumns); else grid.removeAttribute('data-cols');
                     renderStats(d.stats || []); renderCharts(d.charts || []); renderBottom(d);
                     var n = document.getElementById('mdNote'); n.textContent = d.note || ''; n.classList.toggle('show', !!d.note);
                     document.getElementById('mdUpdated').textContent = 'Updated ' + (d.updatedAt || '');
@@ -1260,6 +1344,82 @@
                 })
                 .finally(function () { busy = false; btn.classList.remove('spin'); });
         }
+        /* ===== card detail pop-up (DashStat.DetailUrl) ===== */
+        var dlg = document.getElementById('mdDlg'), dlgRows = [], dlgCols = [], dlgLast = null;
+        function closeDlg() {
+            if (!dlg.classList.contains('show')) return;
+            dlg.classList.remove('show'); dlg.setAttribute('aria-hidden', 'true'); document.body.classList.remove('md-dlg-open');
+            if (dlgLast && dlgLast.focus) dlgLast.focus();
+        }
+        function cell(r, k) {
+            if (k === 'tx') return '<td class="tx">' + esc(r.tx) + '</td>';
+            if (k === 'date') return '<td class="nw">' + esc(r.date || '-') + '</td>';
+            if (k === 'type') return '<td>' + esc(r.type || '-') + '</td>';
+            if (k === 'receiver') return '<td>' + esc(r.receiver || '-') + (r.receiverSub ? '<span class="sub">' + esc(r.receiverSub) + '</span>' : '') + '</td>';
+            if (k === 'sender') return '<td>' + esc(r.sender || '-') + (r.senderSub ? '<span class="sub">' + esc(r.senderSub) + '</span>' : '') + '</td>';
+            if (k === 'status') return '<td><span class="pill" style="--pc:' + color(r.statusColor) + '">' + esc(r.status || '-') + '</span></td>';
+            if (k === 'days') return '<td class="num">' + (r.days === 0 ? 'Today' : esc(r.days) + (r.days === 1 ? ' day' : ' days')) + '</td>';
+            return '<td>' + esc(r[k]) + '</td>';
+        }
+        function drawDlg() {
+            var q = (document.getElementById('mdDlgSearch').value || '').trim().toLowerCase();
+            var list = !q ? dlgRows : dlgRows.filter(function (r) {
+                return [r.tx, r.date, r.type, r.receiver, r.receiverSub, r.sender, r.senderSub, r.status].join(' ').toLowerCase().indexOf(q) >= 0;
+            });
+            document.getElementById('mdDlgShown').textContent = q ? list.length + ' of ' + dlgRows.length : dlgRows.length + ' record(s)';
+            var body = document.getElementById('mdDlgBody');
+            if (!dlgRows.length) { body.innerHTML = '<div class="md-dlg-empty"><i class="far fa-folder-open"></i>Nothing here - all clear.</div>'; return; }
+            if (!list.length) { body.innerHTML = '<div class="md-dlg-empty"><i class="fas fa-filter-circle-xmark"></i>No record matches your search.</div>'; return; }
+            body.innerHTML = '<table class="md-dtable"><thead><tr>' + dlgCols.map(function (c) { return '<th' + (c.key === 'days' ? ' class="num"' : '') + '>' + esc(c.header) + '</th>'; }).join('') +
+                '</tr></thead><tbody>' + list.map(function (r) {
+                    return '<tr data-url="' + esc(r.url || '') + '" tabindex="0" title="Open ' + esc(r.tx) + '">' + dlgCols.map(function (c) { return cell(r, c.key); }).join('') + '</tr>';
+                }).join('') + '</tbody></table>';
+        }
+        function openDlg(btn) {
+            dlgLast = btn;
+            var sc = btn.style.getPropertyValue('--sc') || '#4f46e5';
+            dlg.querySelector('.md-dlg-box').style.setProperty('--sc', sc);
+            document.getElementById('mdDlgIcon').className = btn.getAttribute('data-icon') || 'fas fa-list';
+            document.getElementById('mdDlgTitle').textContent = btn.getAttribute('data-title') || '';
+            document.getElementById('mdDlgSub').textContent = 'Loading...';
+            document.getElementById('mdDlgSearch').value = '';
+            document.getElementById('mdDlgShown').textContent = '';
+            document.getElementById('mdDlgMore').style.display = 'none';
+            document.getElementById('mdDlgBody').innerHTML = '<div class="md-dlg-empty"><i class="fas fa-spinner fa-spin"></i>Loading...</div>';
+            dlg.classList.add('show'); dlg.setAttribute('aria-hidden', 'false'); document.body.classList.add('md-dlg-open');
+            setTimeout(function () { document.getElementById('mdDlgSearch').focus(); }, 30);
+
+            fetch(btn.getAttribute('data-detail'), { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+                .then(function (j) {
+                    j = camel(j);
+                    if (!j.success) throw new Error(j.message || 'error');
+                    document.getElementById('mdDlgTitle').innerHTML = esc(j.title) + '<span class="cnt">' + esc(j.total) + '</span>';
+                    document.getElementById('mdDlgSub').textContent = j.subtitle || '';
+                    dlgCols = j.columns || []; dlgRows = j.rows || [];
+                    var more = document.getElementById('mdDlgMore');
+                    if (j.moreUrl) { more.href = j.moreUrl; more.innerHTML = esc(j.moreText || 'Open') + ' <i class="fas fa-arrow-right"></i>'; more.style.display = ''; }
+                    document.getElementById('mdDlgNote').textContent = j.truncated ? 'Showing the newest ' + j.total + ' records. Click a row to open the dispatch.' : 'Click a row to open the dispatch.';
+                    drawDlg();
+                })
+                .catch(function (e) {
+                    document.getElementById('mdDlgSub').textContent = '';
+                    document.getElementById('mdDlgBody').innerHTML = '<div class="md-dlg-empty"><i class="fas fa-triangle-exclamation"></i>The list could not be loaded. Please try again.' +
+                        (isNaN(e.message) ? '<br><small>' + esc(e.message) + '</small>' : '') + '</div>';
+                });
+        }
+        document.getElementById('mdStats').addEventListener('click', function (e) {
+            var b = e.target.closest('button.md-sc[data-detail]'); if (b) openDlg(b);
+        });
+        dlg.addEventListener('click', function (e) {
+            if (e.target.closest('[data-close]')) { closeDlg(); return; }
+            var tr = e.target.closest('tbody tr[data-url]'); if (tr && tr.getAttribute('data-url')) location.href = tr.getAttribute('data-url');
+        });
+        dlg.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') { var tr = e.target.closest && e.target.closest('tbody tr[data-url]'); if (tr && tr.getAttribute('data-url')) location.href = tr.getAttribute('data-url'); }
+        });
+        document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeDlg(); });
+        document.getElementById('mdDlgSearch').addEventListener('input', drawDlg);
         document.getElementById('mdRefresh').addEventListener('click', function () { load(true); });          // button = fresh numbers
         load();
         setInterval(function () { if (!document.hidden) load(); }, 120000);                         // quiet refresh every 2 minutes
