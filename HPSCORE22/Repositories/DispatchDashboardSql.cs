@@ -33,6 +33,7 @@ namespace Admin360.Repositories
         public const string ForMyApproval = ListFrom + @"
                  WHERE NVL(D.ISOPEN, 0) = 0 AND" + Active + @"AND EXISTS (SELECT 1 FROM DP_APPROVER A
                           WHERE A.APPROVERID = :Approver
+                            AND TRIM(A.APPROVERID) <> TRIM(D.CREATEDBY)
                             AND A.BUSINESSCENTERID = E.BUSINESSCENTERID
                             AND A.DEPARTMENTID = E.DEPARTMENTID
                             AND A.COMPANYID = E.COMPANYID

@@ -356,7 +356,7 @@ namespace QCMS.Controllers
             {
                 success = done > 0,
                 message = done == list.Count ? $"{done} dispatch {verb}."
-                                             : $"{done} of {list.Count} dispatch {verb}. The others were already processed or are not waiting for you."
+                                             : $"{done} of {list.Count} dispatch {verb}. The others were already processed, are not waiting for you, or are your own dispatches."
             });
         }
 
@@ -365,6 +365,7 @@ namespace QCMS.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> ApproveRejected(long id)
         {
+            if (IsOwnDispatch(id)) return Fail(OwnDispatchMessage);
             try
             {
                 string? step = _repo.ApproveRejected(id, StaffId, "Approved");
@@ -386,6 +387,7 @@ namespace QCMS.Controllers
         {
             remarks = (remarks ?? "").Trim();
             if (remarks.Length > RemarksMax) return Fail($"Remarks is too long (maximum {RemarksMax} characters).");
+            if (IsOwnDispatch(id)) return Fail(OwnDispatchMessage);
             if (!_repo.IsPendingForApprover(id, StaffId)) return Fail("This dispatch is not waiting for your approval.");
             try
             {
@@ -419,8 +421,9 @@ namespace QCMS.Controllers
         // =====================================================================================================
         // DETAILS  /Dispatch/ViewDispatch/5     (old View.aspx / ApproverView.aspx / ApproverViewGlobal.aspx)
         // =====================================================================================================
+        // from = "create": opened from the Create Dispatch (Create Gatepass) page -> details only, never approve there
         [HttpGet]
-        public IActionResult ViewDispatch(long id)
+        public IActionResult ViewDispatch(long id, string? from = null)
         {
             if (id <= 0) return NotFound();
             string? desk = DeskActionFor(id);                          // phase 3: opened from the dispatch desk
@@ -436,7 +439,10 @@ namespace QCMS.Controllers
                 Items = _repo.GetItems(id),
                 Transits = _repo.GetTransits(id),
                 Transports = _repo.GetTransports(id),
-                CanApprove = _repo.IsPendingForApprover(id, StaffId),
+                // approve only in the approval workflow: not from the Create page, never the creator (repository rule)
+                CanApprove = !string.Equals(from, "create", StringComparison.OrdinalIgnoreCase)
+                             && !IsOwnDispatch(d.CREATEDBY)
+                             && _repo.IsPendingForApprover(id, StaffId),
                 AttachmentsEnabled = _files.Enabled,
                 DeskAction = desk,
                 MyAction = mine
@@ -941,8 +947,17 @@ namespace QCMS.Controllers
                 attachmentUrl = string.IsNullOrWhiteSpace(i.ATTACHMENT) ? null : Url.Action(nameof(Attachment), new { id = i.ID })
             }).ToList();
 
+        private const string OwnDispatchMessage = "You cannot approve or reject your own dispatch. It must be approved by another approver.";
+
+        // the creator of a dispatch (DP_DISPATCH.CREATEDBY = staff id) never acts as its approver
+        private bool IsOwnDispatch(string? createdBy) =>
+            !string.IsNullOrWhiteSpace(createdBy) && string.Equals(createdBy.Trim(), StaffId.Trim(), StringComparison.OrdinalIgnoreCase);
+
+        private bool IsOwnDispatch(long id) => IsOwnDispatch(_repo.GetDispatchDetails(id)?.CREATEDBY);
+
         private async Task<(bool, string)> ApproveOneAsync(long id, string remarks)
         {
+            if (IsOwnDispatch(id)) return (false, OwnDispatchMessage);
             try
             {
                 string? step = _repo.Approve(id, StaffId, remarks);
@@ -962,6 +977,7 @@ namespace QCMS.Controllers
 
         private async Task<(bool, string)> RejectOneAsync(long id, string remarks)
         {
+            if (IsOwnDispatch(id)) return (false, OwnDispatchMessage);
             try
             {
                 if (!_repo.Reject(id, StaffId, remarks)) return (false, "This dispatch is not waiting for your approval any more.");

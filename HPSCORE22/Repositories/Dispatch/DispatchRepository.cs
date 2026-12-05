@@ -401,9 +401,13 @@ namespace Admin360.Repositories
         // ================================================================ APPROVAL
 
         // the approver of a dispatch = DP_APPROVER row with the creator's location + department + company
+        // Approver of the creator's location / department / company - but NEVER the creator himself:
+        // nobody approves (or rejects, re-approves, edits as approver) his own dispatch. No extra bind variable
+        // (A.APPROVERID already = :Approver), so every query that uses this rule keeps its bind order.
         private const string ApproverOfCreator = @"
                  EXISTS (SELECT 1 FROM DP_APPROVER A
                           WHERE A.APPROVERID = :Approver
+                            AND TRIM(A.APPROVERID) <> TRIM(D.CREATEDBY)
                             AND A.BUSINESSCENTERID = E.BUSINESSCENTERID
                             AND A.DEPARTMENTID = E.DEPARTMENTID
                             AND A.COMPANYID = E.COMPANYID";
