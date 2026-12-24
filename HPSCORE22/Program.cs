@@ -6,6 +6,7 @@ using AlphaCare.Interface;
 //using AlphaCare.Repositories;
 //using AlphaCare.Repositories.CommonRepository;
 using AlphaCare.Services;
+using AlphaCare.Services.ErrorLogging;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
@@ -19,6 +20,13 @@ using RetailCare.Repositories;
 using Rotativa.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// ===============================
+// Centralized error log (APP_ERROR_LOG - App_Data/Sql/APP_ERROR_LOG.sql; admin pages /ErrorLog)
+// ===============================
+// every ILogger error of every module + unhandled exceptions + background failures -> queue -> database
+// (file fallback App_Data/ErrorLogs when the database cannot be written). Settings: appsettings "ErrorLog".
+builder.AddErrorLogging();
 
 // Add services to the container.
 builder.Services.AddControllersWithViews()
@@ -49,8 +57,6 @@ builder.Services.AddScoped<IServiceRepository, ServiceRepository>();            
 builder.Services.AddSingleton<ServiceAttachmentStore>();                        // Service item attachments (Service:AttachmentFolder)
 builder.Services.AddScoped<IRegisterKhataRepository, RegisterKhataRepository>();  // Register Khata module (port of YA Pages/RegisterKhata)
 builder.Services.AddHttpClient<HrisStaffService>(c => c.Timeout = TimeSpan.FromSeconds(10)); // HRIS staff check (Register Khata - Issue)
-builder.Services.AddScoped<IHomeDashboardRepository, HomeDashboardRepository>();  // Home dashboard: notices, events, documents, module KPIs
-builder.Services.AddSingleton<HomeDocumentStore>();                              // Home dashboard documents (Home:DocumentFolder)
 
 builder.Services.AddScoped<IModuleDashboardProvider, MeetingDashboardProvider>();
 builder.Services.AddScoped<IModuleDashboardProvider, DispatchDashboardProvider>();
@@ -58,6 +64,9 @@ builder.Services.AddScoped<IModuleDashboardProvider, DispatchDashboardProvider>(
 builder.Services.AddScoped<ILoginLogRepository, LoginLogRepository>();          // USER_LOGIN_LOG (24/7 login activity tracking)
 builder.Services.AddScoped<IAdminSetupRepository, AdminSetupRepository>();      // Admin module (port of YA Pages/Admin)
 builder.Services.AddScoped<IUserManagementRepository, UserManagementRepository>(); // UserManagement module (port of YA Pages/UserManagement)
+builder.Services.AddScoped<IHomeDashboardRepository, HomeDashboardRepository>();  // Home dashboard: notices, events, documents, module KPIs
+builder.Services.AddScoped<IUserLockReportRepository, UserLockReportRepository>();
+builder.Services.AddSingleton<HomeDocumentStore>();                              // Home dashboard documents (Home:DocumentFolder)
 
 
 builder.Services.AddSingleton<AlphaCare.Services.IEmailService, AlphaCare.Services.EmailService>();
@@ -116,6 +125,8 @@ builder.Services.AddHttpContextAccessor();
 
 var app = builder.Build();
 
+app.UseErrorLogging();      // last-chance hooks: crashes outside requests, faulted background tasks nobody awaited
+
 RotativaConfiguration.Setup(
     Path.Combine(app.Environment.WebRootPath, "Rotativa")
 );
@@ -123,7 +134,7 @@ RotativaConfiguration.Setup(
 if (!app.Environment.IsDevelopment())
 {
     app.UsePathBase("/HPSWeb");
-    app.UseExceptionHandler("/Home/Error");
+    app.UseExceptionHandler("/Error");    // ErrorController: friendly page / JSON with the Error ID (was /Home/Error - that action does not exist)
     app.UseHsts();
 }
 app.UseHttpsRedirection();
@@ -133,24 +144,23 @@ app.UseRouting();
 
 // Enable session before authorization
 app.UseSession();
+app.UseErrorLogContext();   // error log: knows the user also for unhandled exceptions
 app.UseAuthentication();
 app.UseAuthorization();
 
 // ===============================
-// DEBUG MIDDLEWARE - LOG COOKIES
+// DEBUG MIDDLEWARE - LOG COOKIES  (Development only, names only)
 // ===============================
-app.Use(async (context, next) =>
+// It printed every cookie VALUE (the login cookie and session id included) to the console on every request,
+// also on the live server - secrets must never be logged. Now: only on a developer PC and only the names.
+if (app.Environment.IsDevelopment())
 {
-    // Log all cookies
-    var cookies = context.Request.Cookies;
-    Console.WriteLine("=== REQUEST COOKIES ===");
-    foreach (var cookie in cookies)
+    app.Use(async (context, next) =>
     {
-        Console.WriteLine($"Cookie: {cookie.Key} = {cookie.Value}");
-    }
-    Console.WriteLine("========================");
-    await next();
-});
+        Console.WriteLine("=== REQUEST COOKIES: " + string.Join(", ", context.Request.Cookies.Keys) + " ===");
+        await next();
+    });
+}
 
 app.UseAuthorization();
 

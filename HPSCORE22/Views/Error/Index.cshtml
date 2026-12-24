@@ -1,0 +1,58 @@
+@* Views/Error/Index.cshtml - friendly error page of the global exception handler (ErrorController).
+   Stand-alone on purpose (no _Layout): the layout / menu / session may be the very thing that failed.
+   Shows only the Error ID - never the exception text or stack trace (those are in the Error Log page). *@
+@{
+    Layout = null;
+    string? errorId = ViewData["ErrorId"] as string;
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Something went wrong - Admin24/7</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
+               font-family: "Segoe UI", Roboto, Arial, sans-serif; background: #f1f5f9; color: #1e293b; }
+        .box { background: #fff; max-width: 520px; width: 100%; border-radius: 16px; padding: 32px 28px; text-align: center;
+               box-shadow: 0 10px 30px rgba(15, 23, 42, .08); border: 1px solid #e2e8f0; }
+        .ic { width: 64px; height: 64px; border-radius: 50%; background: #fee2e2; color: #dc2626; display: inline-flex;
+              align-items: center; justify-content: center; font-size: 30px; font-weight: 700; margin-bottom: 14px; }
+        h1 { font-size: 1.35rem; margin: 0 0 8px; }
+        p { color: #475569; line-height: 1.5; margin: 0 0 16px; }
+        .eid { display: inline-flex; align-items: center; gap: 8px; background: #f8fafc; border: 1px dashed #94a3b8; border-radius: 10px;
+               padding: 10px 14px; font-family: Consolas, "Courier New", monospace; font-size: 1.05rem; font-weight: 600; margin-bottom: 18px; }
+        .eid button { border: 0; background: #e2e8f0; border-radius: 6px; padding: 4px 8px; cursor: pointer; font-size: .8rem; }
+        .btns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+        a.btn, button.btn { text-decoration: none; padding: 9px 18px; border-radius: 8px; font-weight: 600; font-size: .95rem; border: 1px solid #cbd5e1;
+                            color: #1e293b; background: #fff; cursor: pointer; }
+        a.btn.pri { background: #2563eb; border-color: #2563eb; color: #fff; }
+        small { display: block; color: #94a3b8; margin-top: 18px; }
+    </style>
+</head>
+<body>
+    <div class="box">
+        <div class="ic">!</div>
+        <h1>Something went wrong</h1>
+        <p>The request could not be completed. Please try again in a moment.</p>
+        @if (!string.IsNullOrEmpty(errorId))
+        {
+            <p style="margin-bottom:8px">If it happens again, please give this Error ID to the IT team:</p>
+            <div class="eid"><span id="eid">@errorId</span><button type="button" onclick="copyId()">Copy</button></div>
+        }
+        <div class="btns">
+            <button type="button" class="btn" onclick="history.back()">Go back</button>
+            <a class="btn pri" href="@Url.Action("Index", "Home")">Home</a>
+        </div>
+        <small>@DateTime.Now.ToString("dd MMM yyyy, hh:mm tt")</small>
+    </div>
+    <script>
+        function copyId() {
+            var t = document.getElementById('eid').textContent;
+            if (navigator.clipboard) navigator.clipboard.writeText(t);
+        }
+    </script>
+</body>
+</html>

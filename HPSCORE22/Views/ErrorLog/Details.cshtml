@@ -1,0 +1,138 @@
+@* Views/ErrorLog/Details.cshtml - one APP_ERROR_LOG entry: where / who / what + the (redacted) stack trace.
+   Status: Resolved / Ignored / Re-open with remarks (ErrorLog/SetStatus). *@
+@model AlphaCare.Models.ErrorLogDetail
+
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    var m = Model;
+    string v(string? s) => string.IsNullOrWhiteSpace(s) ? "-" : s;
+    string statusBadge(string s) => s switch
+    {
+        "RESOLVED" => "bg-success-subtle text-success",
+        "IGNORED" => "bg-secondary-subtle text-secondary",
+        _ => "bg-primary-subtle text-primary"
+    };
+}
+
+<style>
+    .el-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 24px; }
+    .el-grid .it { display: flex; gap: 10px; padding: 6px 0; border-bottom: 1px dashed #e2e8f0; }
+    .el-grid .k { color: #64748b; min-width: 120px; flex: 0 0 auto; font-size: .85rem; }
+    .el-grid .val { word-break: break-word; font-size: .9rem; }
+    .el-msg { background: #fef2f2; border: 1px solid #fecaca; color: #7f1d1d; border-radius: 10px; padding: 12px 14px; white-space: pre-wrap; word-break: break-word; }
+    .el-stack { background: #0f172a; color: #e2e8f0; border-radius: 10px; padding: 14px; font-size: .8rem; line-height: 1.45; max-height: 520px; overflow: auto; white-space: pre; }
+</style>
+
+<div class="sd-page" data-smart-page>
+    @Html.AntiForgeryToken()
+    <div class="card shadow-sm border-0">
+        <div class="sd-head">
+            <h5 class="mb-0"><i class="fas fa-bug me-2"></i>Error <span class="font-monospace" id="elId">@m.ERROR_ID</span>
+                <button type="button" class="btn btn-sm btn-link p-0 ms-1" title="Copy Error ID" onclick="navigator.clipboard && navigator.clipboard.writeText('@m.ERROR_ID')"><i class="far fa-copy"></i></button>
+            </h5>
+            <a class="btn btn-sm btn-outline-secondary" href="@Url.Action("Index", "ErrorLog")" onclick="if (document.referrer.indexOf('/ErrorLog') > -1) { history.back(); return false; }"><i class="fas fa-arrow-left me-1"></i>Back</a>
+        </div>
+
+        <div class="card-body">
+            <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+                <span class="badge @(m.LOG_LEVEL == "Critical" ? "bg-danger text-white" : m.LOG_LEVEL == "Error" ? "bg-danger-subtle text-danger" : "bg-warning-subtle text-warning-emphasis")">@m.LOG_LEVEL</span>
+                <span class="badge bg-light text-dark border">@m.ERROR_TYPE@(string.IsNullOrEmpty(m.ERROR_CODE) ? "" : " - " + m.ERROR_CODE)</span>
+                @if (m.IS_HANDLED == "N")
+                {
+                    <span class="badge bg-dark" title="The user saw the error page">Unhandled</span>
+                }
+                <span class="badge @statusBadge(m.STATUS)">@m.STATUS</span>
+                <span class="text-muted small ms-auto"><i class="far fa-clock me-1"></i>@m.LOG_TIME.ToString("dddd, dd MMM yyyy hh:mm:ss tt")</span>
+            </div>
+
+            <div class="el-msg mb-3">@m.MESSAGE</div>
+
+            <div class="el-grid mb-3">
+                <div class="it"><span class="k">Module</span><span class="val">@v(m.MODULE)</span></div>
+                <div class="it"><span class="k">Controller / Action</span><span class="val">@(string.IsNullOrEmpty(m.CONTROLLER) ? "-" : m.CONTROLLER + " / " + m.ACTION)</span></div>
+                <div class="it"><span class="k">Request</span><span class="val">@(string.IsNullOrEmpty(m.REQUEST_URL) ? "-" : m.HTTP_METHOD + " " + m.REQUEST_URL)</span></div>
+                <div class="it"><span class="k">Source</span><span class="val">@m.SOURCE</span></div>
+                <div class="it"><span class="k">Staff ID / User ID</span><span class="val">@v(m.STAFF_ID) / @v(m.USER_ID)</span></div>
+                <div class="it"><span class="k">User name</span><span class="val">@v(m.USER_NAME)</span></div>
+                <div class="it"><span class="k">Client IP</span><span class="val">@v(m.CLIENT_IP)</span></div>
+                <div class="it"><span class="k">Exception</span><span class="val font-monospace small">@v(m.EXCEPTION_TYPE)</span></div>
+                <div class="it"><span class="k">Logged by</span><span class="val font-monospace small">@v(m.LOGGER)</span></div>
+                <div class="it"><span class="k">Trace ID</span><span class="val font-monospace small">@v(m.TRACE_ID)</span></div>
+                <div class="it"><span class="k">Server / App</span><span class="val">@v(m.MACHINE_NAME) / @v(m.APP_NAME) (@v(m.ENVIRONMENT))</span></div>
+                @if (m.STATUS != "NEW")
+                {
+                    <div class="it"><span class="k">@(m.STATUS == "IGNORED" ? "Ignored" : "Resolved") by</span><span class="val">@v(m.RESOLVED_BY) - @(m.RESOLVED_ON?.ToString("dd/MM/yyyy hh:mm tt") ?? "-")</span></div>
+                }
+                @if (!string.IsNullOrEmpty(m.REMARKS))
+                {
+                    <div class="it"><span class="k">Remarks</span><span class="val">@m.REMARKS</span></div>
+                }
+            </div>
+
+            <div class="border rounded p-3 mb-3 bg-light">
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-6">
+                        <label for="elRemarks" class="form-label fw-semibold">Remarks</label>
+                        <input type="text" id="elRemarks" class="form-control" maxlength="500" value="@m.REMARKS" placeholder="What was done / why it is ignored (optional)" />
+                    </div>
+                    <div class="col-md-auto d-flex flex-wrap gap-2">
+                        <button type="button" class="btn btn-success" data-status="RESOLVED"><i class="fas fa-check me-1"></i>Mark Resolved</button>
+                        <button type="button" class="btn btn-outline-secondary" data-status="IGNORED"><i class="fas fa-eye-slash me-1"></i>Ignore</button>
+                        @if (m.STATUS != "NEW")
+                        {
+                            <button type="button" class="btn btn-outline-primary" data-status="NEW"><i class="fas fa-rotate-left me-1"></i>Re-open</button>
+                        }
+                        <a class="btn btn-outline-dark" href="@Url.Action("Index", "ErrorLog", new { run = 1, Text = m.EXCEPTION_TYPE, From = m.LOG_TIME.AddDays(-30).ToString("yyyy-MM-dd"), To = DateTime.Today.ToString("yyyy-MM-dd") })"><i class="fas fa-layer-group me-1"></i>Same exception</a>
+                    </div>
+                </div>
+            </div>
+
+            <div class="d-flex justify-content-between align-items-center mb-1">
+                <span class="fw-semibold"><i class="fas fa-code me-1"></i>Stack trace</span>
+                @if (!string.IsNullOrEmpty(m.STACK_TRACE))
+                {
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="elCopyStack"><i class="far fa-copy me-1"></i>Copy</button>
+                }
+            </div>
+            @if (string.IsNullOrEmpty(m.STACK_TRACE))
+            {
+                <div class="text-muted small">No exception was attached to this entry (a message logged as an error).</div>
+            }
+            else
+            {
+                <pre class="el-stack" id="elStack">@m.STACK_TRACE</pre>
+            }
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        (function () {
+            var token = document.querySelector('input[name="__RequestVerificationToken"]');
+            document.querySelectorAll('button[data-status]').forEach(function (b) {
+                b.addEventListener('click', function () {
+                    var fd = new FormData();
+                    fd.append('ids', '@m.ERROR_ID');
+                    fd.append('status', b.getAttribute('data-status'));
+                    fd.append('remarks', document.getElementById('elRemarks').value);
+                    if (token) fd.append('__RequestVerificationToken', token.value);
+                    b.disabled = true;
+                    fetch('@Url.Action("SetStatus", "ErrorLog")', { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                        .then(function (r) { return r.json(); })
+                        .then(function (res) {
+                            b.disabled = false;
+                            SD.toast(res.message, !res.success);
+                            if (res.success) setTimeout(function () { location.reload(); }, 700);
+                        })
+                        .catch(function () { b.disabled = false; SD.toast('Server error. Please try again.', true); });
+                });
+            });
+            var copy = document.getElementById('elCopyStack');
+            if (copy) copy.addEventListener('click', function () {
+                if (navigator.clipboard) navigator.clipboard.writeText(document.getElementById('elStack').textContent);
+                SD.toast('Stack trace copied.');
+            });
+        })();
+    </script>
+}

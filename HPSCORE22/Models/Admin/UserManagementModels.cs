@@ -62,6 +62,18 @@ namespace AlphaCare.Models
         public bool IsEdit { get; set; }
     }
 
+    // ---- User Setup: Excel bulk entry (one line of the upload result) ----
+    public class BulkUserResultRow
+    {
+        public int Row { get; set; }                             // Excel row number
+        public string StaffId { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string Mobile { get; set; } = "";
+        public string Email { get; set; } = "";
+        public string Status { get; set; } = "";                 // Created / Valid / Skipped (duplicate) / Failed
+        public string Message { get; set; } = "";
+    }
+
     // ---- User Role (multi role checkboxes) ----
     public class UserRoleViewModel
     {

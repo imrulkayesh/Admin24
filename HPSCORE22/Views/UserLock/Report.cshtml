@@ -1,0 +1,216 @@
+@* Views/UserLock/Report.cshtml - User Lock Count Report (UC_USERS.LOCKCOUNT / LASTLOCKDATE / ISACTIVE / INACTIVETYPE).
+   Filters travel in the URL (GET) like the other reports, so the Location report can drill down here.
+   Lock count >= "High" is highlighted. Table: sort / search / paging via SD.initList. Read-only. *@
+@model AlphaCare.Models.UserLockReportViewModel
+@using AlphaCare.Models
+
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    ViewData["Title"] = "User Lock Count Report";
+    var f = Model.Filter;
+    var rows = Model.Rows;
+    string d(DateTime? v) => v?.ToString("yyyy-MM-dd") ?? "";
+
+    var q = new Dictionary<string, string?>
+    {
+        ["From"] = f.From?.ToString("yyyy-MM-dd"), ["To"] = f.To?.ToString("yyyy-MM-dd"), ["User"] = f.User,
+        ["Status"] = f.Status, ["CenterId"] = f.CenterId == 0 ? null : f.CenterId.ToString(), ["High"] = f.High.ToString(), ["export"] = "1"
+    };
+    string excelUrl = Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(Url.Action("Report", "UserLock")!,
+        q.Where(kv => !string.IsNullOrEmpty(kv.Value)).ToDictionary(kv => kv.Key, kv => kv.Value));
+
+    int locked = rows.Count(r => r.IsLocked), gate = rows.Count(r => r.IsGateLock), high = rows.Count(r => r.LOCKCOUNT >= f.High);
+    int totalLocks = rows.Sum(r => r.LOCKCOUNT);
+
+    var statuses = new (string V, string T)[]
+    {
+        (UserLockStatus.LockedOrEver, "Locked now or ever locked"), (UserLockStatus.Locked, "Locked now (ISACTIVE = 0)"),
+        (UserLockStatus.Gate, "Locked - Dispatch Gate Check"), (UserLockStatus.Other, "Locked - other reason"),
+        (UserLockStatus.High, "High lock count"), (UserLockStatus.Active, "Active"), (UserLockStatus.All, "All users")
+    };
+}
+
+<style>
+    .ul-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+    .ul-tile { display: flex; align-items: center; gap: 12px; border: 1px solid #e8ecf3; border-radius: 14px; padding: 12px 14px; background: #fff; }
+    .ul-tile .ic { width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: #fff; flex: 0 0 auto; }
+    .ul-tile .num { font-size: 1.35rem; font-weight: 700; line-height: 1.1; }
+    .ul-tile .lbl { color: #64748b; font-size: .8rem; }
+    tr.ul-high > td { background: #fff1f2 !important; }
+    .ul-cnt { display: inline-block; min-width: 34px; text-align: center; border-radius: 999px; padding: 2px 8px; font-weight: 700; background: #eef2ff; color: #3730a3; }
+    .ul-cnt.hi { background: #dc2626; color: #fff; }
+</style>
+
+<div class="sd-page" data-smart-page>
+    <div class="card shadow-sm border-0">
+        <div class="sd-head">
+            <h5 class="mb-0"><i class="fas fa-user-lock me-2"></i>User Lock Count Report@(Model.LocationName != null ? " - " + Model.LocationName : "")</h5>
+            <span class="sd-date"><i class="far fa-calendar me-1"></i>@DateTime.Today.ToString("dddd, dd MMMM yyyy")</span>
+        </div>
+
+        <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <p class="text-muted small mb-0">
+                    <i class="fas fa-circle-info me-1"></i>
+                    <b>Locked</b> = account inactive (ISACTIVE = 0). <b>Dispatch Gate Check</b> = locked for a pending dispatch gate check (INACTIVETYPE = Dispatch).
+                    The date range filters on the <b>last lock date</b>.
+                </p>
+                <a class="btn btn-sm btn-outline-primary" href="@Url.Action("LocationReport", "UserLock")"><i class="fas fa-location-dot me-1"></i>Location-wise Report</a>
+            </div>
+
+            <form method="get" action="@Url.Action("Report", "UserLock")" class="row g-2 align-items-end mb-3" autocomplete="off">
+                <div class="col-6 col-md-2">
+                    <label for="lFrom" class="form-label fw-semibold">Last lock from</label>
+                    <input type="date" id="lFrom" name="From" class="form-control" value="@d(f.From)" />
+                </div>
+                <div class="col-6 col-md-2">
+                    <label for="lTo" class="form-label fw-semibold">To</label>
+                    <input type="date" id="lTo" name="To" class="form-control" value="@d(f.To)" />
+                </div>
+                <div class="col-md-3">
+                    <label for="lCenter" class="form-label fw-semibold">Location</label>
+                    <select id="lCenter" name="CenterId" class="form-select">
+                        <option value="0" selected="@(f.CenterId == 0)">ALL</option>
+                        <option value="-1" selected="@(f.CenterId == -1)">No location (no employee record)</option>
+                        @foreach (var l in Model.Locations)
+                        {
+                            <option value="@l.Value" selected="@(l.Value == f.CenterId.ToString())">@l.Text</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label for="lStatus" class="form-label fw-semibold">Lock status</label>
+                    <select id="lStatus" name="Status" class="form-select" data-native>
+                        @foreach (var s in statuses)
+                        {
+                            <option value="@s.V" selected="@(f.Status == s.V)">@s.T</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label for="lUser" class="form-label fw-semibold">User</label>
+                    <input type="text" id="lUser" name="User" class="form-control" maxlength="100" value="@f.User" placeholder="User ID / name" />
+                </div>
+                <div class="col-4 col-md-1">
+                    <label for="lHigh" class="form-label fw-semibold" title="Lock count from which a user is highlighted">High &ge;</label>
+                    <input type="number" id="lHigh" name="High" class="form-control" min="1" max="1000" value="@f.High" />
+                </div>
+                <div class="col-md-auto d-flex gap-2">
+                    <button type="submit" class="btn btn-primary"><i class="fas fa-magnifying-glass me-1"></i>Search</button>
+                    @if (Model.Searched && rows.Count > 0)
+                    {
+                        <a class="btn btn-outline-success" href="@excelUrl"><i class="fas fa-file-excel me-1"></i>Excel (CSV)</a>
+                    }
+                </div>
+            </form>
+
+            @if (!string.IsNullOrEmpty(Model.Message))
+            {
+                <div class="alert alert-warning py-2"><i class="fas fa-circle-exclamation me-1"></i>@Model.Message</div>
+            }
+
+            @if (Model.Searched)
+            {
+                <div class="ul-tiles mb-3">
+                    <div class="ul-tile"><span class="ic" style="background:#4f46e5"><i class="fas fa-users"></i></span><span><span class="num">@rows.Count</span><br /><span class="lbl">Users in the list</span></span></div>
+                    <div class="ul-tile"><span class="ic" style="background:#dc2626"><i class="fas fa-lock"></i></span><span><span class="num">@locked</span><br /><span class="lbl">Locked now</span></span></div>
+                    <div class="ul-tile"><span class="ic" style="background:#d97706"><i class="fas fa-truck-ramp-box"></i></span><span><span class="num">@gate</span><br /><span class="lbl">Dispatch Gate Check locks</span></span></div>
+                    <div class="ul-tile"><span class="ic" style="background:#be123c"><i class="fas fa-triangle-exclamation"></i></span><span><span class="num">@high</span><br /><span class="lbl">Lock count &ge; @f.High</span></span></div>
+                    <div class="ul-tile"><span class="ic" style="background:#0f766e"><i class="fas fa-rotate"></i></span><span><span class="num">@totalLocks</span><br /><span class="lbl">Total locks (sum)</span></span></div>
+                </div>
+
+                @if (Model.Truncated)
+                {
+                    <div class="text-danger small mb-2"><i class="fas fa-triangle-exclamation me-1"></i>Only the first @Model.MaxRows users are shown. Please narrow the filter.</div>
+                }
+
+                <div class="sd-tools">
+                    <div class="input-group grow">
+                        <span class="input-group-text bg-white"><i class="fas fa-magnifying-glass text-muted"></i></span>
+                        <input type="text" class="form-control" id="sdSearch" placeholder="Search in the result..." autocomplete="off" />
+                    </div>
+                    <button type="button" class="sd-link" id="sdClear" style="display:none"><i class="fas fa-xmark me-1"></i>Clear filters</button>
+                    <button type="button" class="sd-link" id="sdResetSort" style="display:none"><i class="fas fa-arrow-rotate-left me-1"></i>Default order</button>
+                </div>
+
+                <div class="sd-pane active" id="pane-all" data-page-size="25">
+                    <div class="sd-wrap table-responsive">
+                        <table class="sd-table">
+                            <thead>
+                                <tr>
+                                    <th class="text-center">SL</th>
+                                    <th class="sortable" data-sort="uid">User ID<i class="fas fa-sort arr"></i></th>
+                                    <th class="sortable" data-sort="name">User Name<i class="fas fa-sort arr"></i></th>
+                                    <th class="sortable" data-sort="loc">Location<i class="fas fa-sort arr"></i></th>
+                                    <th class="sortable text-center" data-sort="cnt">Lock Count<i class="fas fa-sort arr"></i></th>
+                                    <th class="sortable text-nowrap" data-sort="last">Last Lock Date<i class="fas fa-sort arr"></i></th>
+                                    <th class="sortable" data-sort="st">Account Status<i class="fas fa-sort arr"></i></th>
+                                    <th class="sortable text-center" data-sort="pend" title="Dispatches waiting for the gate check right now (same rule as the login)">Pending Gate Check<i class="fas fa-sort arr"></i></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @for (int i = 0; i < rows.Count; i++)
+                                {
+                                    var r = rows[i];
+                                    bool hi = r.LOCKCOUNT >= f.High;
+                                    string search = $"{r.USER_ID} {r.USERNAME} {r.EMPLOYEENAME} {r.CENTERNAME} {r.CENTERCODE} {r.AccountStatus} {r.DEPARTMENT} {r.DESIGNATION}".ToLowerInvariant();
+                                    <tr class="@(hi ? "ul-high" : "")" data-search="@search" data-i="@i" data-k-uid="@r.USER_ID" data-k-name="@((r.EMPLOYEENAME ?? "").ToLowerInvariant())"
+                                        data-k-loc="@((r.CENTERNAME ?? "~").ToLowerInvariant())" data-k-cnt="@r.LOCKCOUNT" data-k-last="@(r.LASTLOCKDATE?.Ticks ?? 0)"
+                                        data-k-st="@r.AccountStatus" data-k-pend="@r.PENDING_GATE">
+                                        <td class="text-center" data-label="SL"><div class="sd-cell">@(i + 1)</div></td>
+                                        <td data-label="User ID"><div class="sd-cell"><span class="fw-semibold">@r.USER_ID</span>@if (!string.IsNullOrEmpty(r.USERNAME) && r.USERNAME != r.USER_ID) {<br /><span class="small text-muted">login: @r.USERNAME</span>}</div></td>
+                                        <td data-label="User Name"><div class="sd-cell">@(r.EMPLOYEENAME ?? "-")@if (!string.IsNullOrEmpty(r.DESIGNATION) || !string.IsNullOrEmpty(r.DEPARTMENT)) {<br /><span class="small text-muted">@string.Join(", ", new[] { r.DESIGNATION, r.DEPARTMENT }.Where(x => !string.IsNullOrEmpty(x)))</span>}</div></td>
+                                        <td data-label="Location"><div class="sd-cell">@if (r.CENTERNAME == null) {<span class="text-muted">No location</span>} else {@r.CENTERNAME@if (!string.IsNullOrEmpty(r.CENTERCODE)) {<span class="small text-muted"> (@r.CENTERCODE)</span>}}</div></td>
+                                        <td class="text-center" data-label="Lock Count"><div class="sd-cell"><span class="ul-cnt @(hi ? "hi" : "")" title="@(hi ? "High lock count" : "")">@r.LOCKCOUNT</span></div></td>
+                                        <td class="text-nowrap" data-label="Last Lock Date"><div class="sd-cell">@(r.LASTLOCKDATE?.ToString("dd/MM/yyyy hh:mm tt") ?? "-")</div></td>
+                                        <td data-label="Account Status">
+                                            <div class="sd-cell">
+                                                @if (!r.IsLocked)
+                                                {
+                                                    <span class="badge bg-success-subtle text-success"><i class="fas fa-lock-open me-1"></i>Active</span>
+                                                }
+                                                else if (r.IsGateLock)
+                                                {
+                                                    <span class="badge bg-warning-subtle text-warning-emphasis"><i class="fas fa-truck-ramp-box me-1"></i>Locked - Dispatch Gate Check</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="badge bg-danger-subtle text-danger"><i class="fas fa-lock me-1"></i>Locked</span>
+                                                    @if (!string.IsNullOrEmpty(r.INACTIVETYPE)) {<span class="small text-muted ms-1">(@r.INACTIVETYPE)</span>}
+                                                }
+                                            </div>
+                                        </td>
+                                        <td class="text-center" data-label="Pending Gate Check">
+                                            <div class="sd-cell">
+                                                @if (r.PENDING_GATE > 0)
+                                                {
+                                                    <span class="fw-semibold text-warning-emphasis">@r.PENDING_GATE</span>
+                                                }
+                                                else if (r.IsGateLock)
+                                                {
+                                                    <span class="text-muted" title="Locked for gate check, but no pending gate-check dispatch is found now">0 <i class="fas fa-circle-question small"></i></span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="text-muted">0</span>
+                                                }
+                                            </div>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="sd-empty" data-empty="all" style="@(rows.Count == 0 ? "" : "display:none")"><i class="far fa-face-smile"></i> No user found for this filter.</div>
+                    <div class="sd-empty" data-empty="filter" style="display:none"><i class="fas fa-filter-circle-xmark"></i> No row matched your search.</div>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        (function () { if (document.getElementById('pane-all')) SD.initList(); })();
+    </script>
+}

@@ -8,9 +8,12 @@
 //   /UserManagement/TaskManager      <- TaskManager.aspx       (UC_TASKMANAGER_COPY CRUD)
 //   /UserManagement/TaskPermission   <- TaskPermission.aspx    (role -> checked menu tree, UC_TASKPERMISSION_COPY)
 //   /UserManagement/ChangePassword   <- ChangePassword.aspx    (reset the legacy UC_USERS password)
+// User Setup extra (new in Admin24): Excel bulk entry - template download (DownloadUserTemplate) + upload
+//   (BulkUploadUsers): data is taken from the file as is; Staff IDs that already have a user are skipped.
 // Excluded: ChangeStatus.aspx / Default.aspx (empty pages in YA).
 using AlphaCare.Interface;
 using AlphaCare.Models;
+using AlphaCare.Services;   // UserBulkExcel
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -156,6 +159,249 @@ namespace Admin24.Controllers.Admin
                 _logger.LogError(ex, "Save user failed. Staff={Staff} Edit={Edit}", r.StaffId, r.IsEdit);
                 // admin-only page: show the database reason (as Module / Task Manager / Task Permission do)
                 return Fail((r.IsEdit ? "Update failed. " : "Save failed. ") + DbReason(ex));
+            }
+        }
+
+        // roles that the Excel bulk entry does not offer / accept (the single entry form is unchanged)
+        private static readonly HashSet<string> BulkBlockedRoles = new(StringComparer.OrdinalIgnoreCase) { "superadmin", "admin", "systemadmin" };
+        private static bool IsBulkBlockedRole(string? roleName) =>
+            BulkBlockedRoles.Contains(new string((roleName ?? "").Where(char.IsLetterOrDigit).ToArray()));
+        private List<SetupOption> BulkRoles() =>
+            _repo.GetRolesForUserSetup(_repo.IsSuperAdmin(StaffId)).Where(o => !IsBulkBlockedRole(o.Text)).ToList();
+
+        // the form's maxlength values (EM_EMPLOYEE / UC_USERS field sizes used by the page)
+        private const int MaxStaffId = 50, MaxName = 100, MaxMobile = 50, MaxEmail = 100;
+        private const int BulkMaxRows = 500;
+        private const long BulkMaxBytes = 5 * 1024 * 1024;
+
+        // =====================================================================================================
+        // USER SETUP - EXCEL BULK ENTRY
+        // =====================================================================================================
+        // template with drop-downs filled from the same lists the User Setup form shows to this user
+        [HttpGet]
+        public IActionResult DownloadUserTemplate()
+        {
+            if (PageGuard("UserManagement/UserSetup") is { } guard) return guard;
+            try
+            {
+                static List<string> Texts(List<SetupOption> list) =>
+                    list.Select(o => (o.Text ?? "").Trim()).Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+                byte[] bytes = UserBulkExcel.BuildTemplate(
+                    Texts(BulkRoles()),                          // without Superadmin / Admin / Systemadmin
+                    Texts(_repo.Lookup("Centers")),
+                    Texts(_repo.Lookup("Companies")),
+                    Texts(_repo.Lookup("Departments")),
+                    Texts(_repo.Lookup("Designations")));
+                return File(bytes, UserBulkExcel.ContentType, "UserSetup_BulkTemplate.xlsx");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "User bulk template failed.");
+                TempData["msg"] = "The Excel template could not be created. Please try again.";
+                return RedirectToAction("UserSetup");
+            }
+        }
+
+        // upload: data is taken from the file as is (no HRIS). Every row is checked with the same rules as SaveUser
+        // (+ lists, field sizes). A Staff ID that already has a user in the database, or that appears again further
+        // down in the file, is SKIPPED (not saved); rows with errors are FAILED; only new valid rows are saved, one by
+        // one with the same CreateUser as the single entry. checkOnly = run the same checks without saving.
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [RequestSizeLimit(BulkMaxBytes + 64 * 1024)]
+        public async Task<IActionResult> BulkUploadUsers(IFormFile? file, bool checkOnly = false)
+        {
+            if (!Allowed("UserManagement/UserSetup")) return Fail("You are not allowed to create users.");
+            if (file == null || file.Length == 0) return Fail("Choose the filled Excel file (.xlsx).");
+            if (!string.Equals(Path.GetExtension(file.FileName), ".xlsx", StringComparison.OrdinalIgnoreCase))
+                return Fail("Only Excel .xlsx files are accepted. Please use the downloaded template.");
+            if (file.Length > BulkMaxBytes) return Fail("The file is larger than 5 MB.");
+
+            UserBulkExcel.ReadResult sheet;
+            try
+            {
+                using var ms = new MemoryStream();
+                await file.CopyToAsync(ms);
+                ms.Position = 0;
+                sheet = UserBulkExcel.Read(ms, BulkMaxRows);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "User bulk upload: unreadable file {File}", file.FileName);
+                return Fail("The file could not be read. Please save it as Excel Workbook (.xlsx) from the downloaded template.");
+            }
+
+            if (sheet.MissingColumns.Count > 0)
+                return Fail("Column(s) missing in the sheet \"Users\": " + string.Join(", ", sheet.MissingColumns) + ". Please use the downloaded template.");
+            if (sheet.Rows.Count == 0) return Fail("The file has no user rows.");
+            if (sheet.Rows.Count > BulkMaxRows) return Fail($"At most {BulkMaxRows} users per file. Please split the file.");
+
+            // lists - same sources as the form (roles limited for non super admins, active centers only)
+            Matcher roles, centers, companies, departments, designations;
+            try
+            {
+                roles = new Matcher(BulkRoles());
+                centers = new Matcher(_repo.Lookup("Centers"));
+                companies = new Matcher(_repo.Lookup("Companies"));
+                departments = new Matcher(_repo.Lookup("Departments"));
+                designations = new Matcher(_repo.Lookup("Designations"));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "User bulk upload: lookups failed.");
+                return Fail("The lists could not be loaded. Please try again.");
+            }
+
+            var results = new List<BulkUserResultRow>();
+            var toSave = new List<(BulkUserResultRow Res, SaveUserRequest Req)>();
+            var seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var row in sheet.Rows)
+            {
+                var req = new SaveUserRequest
+                {
+                    StaffId = FirstPart(row.Get("staffid")),
+                    Name = row.Get("name"),
+                    Mobile = row.Get("mobile"),
+                    Email = row.Get("email"),
+                    IsEdit = false
+                };
+                var res = new BulkUserResultRow { Row = row.RowNumber, StaffId = req.StaffId!, Name = req.Name!, Mobile = req.Mobile!, Email = req.Email! };
+                results.Add(res);
+
+                // duplicate inside the file: the first row counts, the later ones are skipped
+                if (req.StaffId!.Length > 0)
+                {
+                    if (seen.TryGetValue(req.StaffId, out int firstRow))
+                    {
+                        res.Status = "Skipped"; res.Message = $"Duplicate - same Staff ID as row {firstRow} of the file.";
+                        continue;
+                    }
+                    seen[req.StaffId] = row.RowNumber;
+                }
+
+                // same rules as SaveUser
+                var errors = new List<string>();
+                if (req.StaffId.Length == 0) errors.Add("Enter the Staff ID.");
+                if (req.Name!.Length == 0) errors.Add("Enter the Name.");
+                if (IsBulkBlockedRole(row.Get("role")))
+                    errors.Add($"Role \"{row.Get("role")}\" cannot be given by Excel bulk entry - use the single entry form.");
+                else
+                    req.RoleId = Pick(roles, row.Get("role"), "Role", errors);
+                req.CenterId = Pick(centers, row.Get("center"), "Business Center", errors);
+                req.CompanyId = Pick(companies, row.Get("company"), "Company", errors);
+                req.DepartmentId = Pick(departments, row.Get("department"), "Department", errors);
+                req.DesignationId = Pick(designations, row.Get("designation"), "Designation", errors);
+
+                // field sizes (as the form's maxlength) - a longer value would fail in the database
+                if (req.StaffId.Length > MaxStaffId) errors.Add($"Staff ID is longer than {MaxStaffId} characters.");
+                if (req.Name.Length > MaxName) errors.Add($"Name is longer than {MaxName} characters.");
+                if (req.Mobile!.Length > MaxMobile) errors.Add($"Mobile is longer than {MaxMobile} characters.");
+                if (req.Email!.Length > MaxEmail) errors.Add($"Email is longer than {MaxEmail} characters.");
+
+                // existing record in the database (same check as the single entry: UC_USERS by Staff ID / username)
+                if (req.StaffId.Length > 0 && req.StaffId.Length <= MaxStaffId)
+                {
+                    try
+                    {
+                        if (_repo.UserExists(req.StaffId))
+                        {
+                            res.Status = "Skipped"; res.Message = "Already exists in the database - not saved.";
+                            continue;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "User bulk upload: exists check failed. Staff={Staff}", req.StaffId);
+                        errors.Add("Could not check this Staff ID in the database. " + DbReason(ex));
+                    }
+                }
+
+                if (errors.Count > 0) { res.Status = "Failed"; res.Message = string.Join(" ", errors); continue; }
+                toSave.Add((res, req));
+            }
+
+            int created = 0;
+            foreach (var (res, req) in toSave)
+            {
+                if (checkOnly) { res.Status = "Valid"; res.Message = "New - will be saved."; continue; }
+                try
+                {
+                    if (_repo.UserExists(req.StaffId!))           // created meanwhile by someone else
+                    {
+                        res.Status = "Skipped"; res.Message = "Already exists in the database - not saved.";
+                        continue;
+                    }
+                    _repo.CreateUser(req, StaffId);
+                    res.Status = "Created";
+                    created++;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "User bulk upload: create failed. Staff={Staff}", req.StaffId);
+                    res.Status = "Failed";
+                    res.Message = "Save failed. " + DbReason(ex);
+                }
+            }
+
+            int skipped = results.Count(r => r.Status == "Skipped");
+            int failed = results.Count(r => r.Status == "Failed");
+            string message = checkOnly
+                ? $"Checked {results.Count} row(s): {toSave.Count} new, {skipped} duplicate (skipped), {failed} with errors. Nothing was saved."
+                : $"{created} new user(s) saved, {skipped} duplicate(s) skipped, {failed} row(s) with errors - out of {results.Count}.";
+            _logger.LogInformation("User bulk upload by {By}: file={File} rows={Rows} created={Created} skipped={Skipped} failed={Failed} checkOnly={CheckOnly}",
+                                   StaffId, file.FileName, results.Count, created, skipped, failed, checkOnly);
+
+            // explicit lower-case names: Program.cs sets PropertyNamingPolicy = null (a class would be sent as Row / StaffId ...)
+            return Json(new
+            {
+                success = true, checkOnly, total = results.Count, created, valid = toSave.Count, skipped, failed, message,
+                rows = results.Select(r => new { row = r.Row, staffId = r.StaffId, name = r.Name, mobile = r.Mobile, email = r.Email, status = r.Status, message = r.Message })
+            });
+        }
+
+        private static int Pick(Matcher m, string value, string label, List<string> errors)
+        {
+            if (value.Trim().Length == 0) { errors.Add($"Select the {label}."); return 0; }
+            int id = m.Find(value, out string? problem);
+            if (id <= 0) errors.Add(problem ?? $"{label} \"{value}\" is not in the list.");
+            return id;
+        }
+
+        // a list value from the sheet: the text as shown in the drop-down (case / extra spaces ignored) or the ID
+        private sealed class Matcher
+        {
+            private readonly Dictionary<string, List<int>> _byText = new();
+            private readonly HashSet<int> _ids = new();
+
+            public Matcher(IEnumerable<SetupOption> options)
+            {
+                foreach (var o in options)
+                {
+                    if (!int.TryParse(o.Value, out int id) || id <= 0) continue;
+                    _ids.Add(id);
+                    string key = Key(o.Text);
+                    if (key.Length == 0) continue;
+                    if (!_byText.TryGetValue(key, out var list)) _byText[key] = list = new List<int>();
+                    if (!list.Contains(id)) list.Add(id);
+                }
+            }
+
+            private static string Key(string? text) =>
+                string.Join(" ", (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant();
+
+            public int Find(string value, out string? problem)
+            {
+                problem = null;
+                if (_byText.TryGetValue(Key(value), out var list))
+                {
+                    if (list.Count == 1) return list[0];
+                    problem = $"\"{value}\" matches more than one entry - write its ID instead ({string.Join(" / ", list)}).";
+                    return 0;
+                }
+                if (int.TryParse(value.Trim(), out int id) && _ids.Contains(id)) return id;
+                return 0;
             }
         }
 

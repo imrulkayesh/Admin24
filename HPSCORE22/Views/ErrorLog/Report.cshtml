@@ -1,0 +1,183 @@
+@* Views/ErrorLog/Report.cshtml - date-wise error report (APP_ERROR_LOG): totals, a per-day chart (Chart.js comes
+   from _Layout, as on the login dashboard), the per-day table (+ Excel CSV), errors per module and the most
+   frequent errors. Every number links to the filtered Error Log list. *@
+@model AlphaCare.Models.ErrorReportViewModel
+
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    ViewData["Title"] = "Error Report";
+    var days = Model.Days;
+    int total = days.Sum(x => x.TOTAL), crit = days.Sum(x => x.CRITICAL_COUNT), db = days.Sum(x => x.DB_COUNT),
+        api = days.Sum(x => x.API_COUNT), unh = days.Sum(x => x.UNHANDLED_COUNT), open = days.Sum(x => x.OPEN_COUNT);
+    string iso(DateTime d) => d.ToString("yyyy-MM-dd");
+    string list(DateTime f, DateTime t, string? type = null, string? handled = null, string? status = null, string? module = null, string? text = null) =>
+        Url.Action("Index", "ErrorLog", new { run = 1, From = iso(f), To = iso(t), Type = type, Handled = handled, Status = status, Module = module, Text = text })!;
+    var labels = days.Select(x => x.DAY.ToString("dd/MM")).ToList();
+}
+
+<style>
+    .ull-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+    .ull-tile { display: flex; align-items: center; gap: 12px; border: 1px solid #e8ecf3; border-radius: 14px; padding: 14px 16px; background: #fff; text-decoration: none; color: inherit; }
+    .ull-tile:hover { border-color: #c7d2fe; }
+    .ull-tile .ic { width: 42px; height: 42px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 1.1rem; color: #fff; flex: 0 0 auto; }
+    .ull-tile .num { font-size: 1.45rem; font-weight: 700; line-height: 1.1; }
+    .ull-tile .lbl { color: #64748b; font-size: .82rem; }
+    .ull-sec { font-weight: 600; margin: 18px 0 8px; }
+</style>
+
+<div class="sd-page" data-smart-page>
+    <div class="card shadow-sm border-0">
+        <div class="sd-head">
+            <h5 class="mb-0"><i class="fas fa-chart-column me-2"></i>Error Report (date-wise)</h5>
+            <span class="sd-date"><i class="far fa-calendar me-1"></i>@Model.From.ToString("dd MMM yyyy") - @Model.To.ToString("dd MMM yyyy")</span>
+        </div>
+        <div class="card-body">
+            <form method="get" action="@Url.Action("Report", "ErrorLog")" class="row g-2 align-items-end mb-3" autocomplete="off">
+                <div class="col-6 col-md-2">
+                    <label for="rFrom" class="form-label fw-semibold">From</label>
+                    <input type="date" id="rFrom" name="from" class="form-control" value="@iso(Model.From)" />
+                </div>
+                <div class="col-6 col-md-2">
+                    <label for="rTo" class="form-label fw-semibold">To</label>
+                    <input type="date" id="rTo" name="to" class="form-control" value="@iso(Model.To)" />
+                </div>
+                <div class="col-md-auto d-flex flex-wrap gap-2">
+                    <button type="submit" class="btn btn-primary"><i class="fas fa-magnifying-glass me-1"></i>Show</button>
+                    @if (Model.Loaded && days.Count > 0)
+                    {
+                        <a class="btn btn-outline-success" href="@Url.Action("Report", "ErrorLog", new { from = iso(Model.From), to = iso(Model.To), export = 1 })"><i class="fas fa-file-excel me-1"></i>Excel (CSV)</a>
+                    }
+                    <a class="btn btn-outline-primary" href="@Url.Action("Index", "ErrorLog")"><i class="fas fa-bug me-1"></i>Error Log</a>
+                </div>
+            </form>
+
+            @if (!string.IsNullOrEmpty(Model.Message))
+            {
+                <div class="alert alert-warning py-2"><i class="fas fa-circle-exclamation me-1"></i>@Model.Message</div>
+            }
+
+            @if (Model.Loaded)
+            {
+                <div class="ull-tiles mb-3">
+                    <a class="ull-tile" href="@list(Model.From, Model.To)"><span class="ic" style="background:#4f46e5"><i class="fas fa-bug"></i></span>
+                        <span><span class="num">@total</span><br /><span class="lbl">Errors in the period</span></span></a>
+                    <a class="ull-tile" href="@list(Model.From, Model.To, status: "NEW")"><span class="ic" style="background:#2563eb"><i class="fas fa-inbox"></i></span>
+                        <span><span class="num">@open</span><br /><span class="lbl">Still open (New)</span></span></a>
+                    <a class="ull-tile" href="@list(Model.From, Model.To, handled: "N")"><span class="ic" style="background:#111827"><i class="fas fa-triangle-exclamation"></i></span>
+                        <span><span class="num">@unh</span><br /><span class="lbl">Unhandled (error page)</span></span></a>
+                    <a class="ull-tile" href="@list(Model.From, Model.To, type: "Database")"><span class="ic" style="background:#b45309"><i class="fas fa-database"></i></span>
+                        <span><span class="num">@db</span><br /><span class="lbl">Database errors</span></span></a>
+                    <a class="ull-tile" href="@list(Model.From, Model.To, type: "API")"><span class="ic" style="background:#0891b2"><i class="fas fa-plug"></i></span>
+                        <span><span class="num">@api</span><br /><span class="lbl">API failures</span></span></a>
+                    <div class="ull-tile"><span class="ic" style="background:#dc2626"><i class="fas fa-fire"></i></span>
+                        <span><span class="num">@crit</span><br /><span class="lbl">Critical</span></span></div>
+                </div>
+
+                @if (days.Count == 0)
+                {
+                    <div class="text-muted"><i class="far fa-face-smile me-1"></i>No error was logged in this period.</div>
+                }
+                else
+                {
+                    <div class="ull-sec"><i class="fas fa-chart-column me-1"></i>Errors per day</div>
+                    <div style="position:relative;height:240px"><canvas id="elChart"></canvas></div>
+
+                    <div class="ull-sec"><i class="fas fa-table me-1"></i>Per day</div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle">
+                            <thead class="table-light">
+                                <tr><th>Date</th><th class="text-end">Total</th><th class="text-end">Critical</th><th class="text-end">Error</th><th class="text-end">Warning</th>
+                                    <th class="text-end">Database</th><th class="text-end">API</th><th class="text-end">Application</th><th class="text-end">Unhandled</th>
+                                    <th class="text-end">Open</th><th class="text-end">Users affected</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var x in days.OrderByDescending(x => x.DAY))
+                                {
+                                    <tr>
+                                        <td class="text-nowrap">@x.DAY.ToString("ddd, dd MMM yyyy")</td>
+                                        <td class="text-end fw-semibold"><a href="@list(x.DAY, x.DAY)">@x.TOTAL</a></td>
+                                        <td class="text-end">@x.CRITICAL_COUNT</td>
+                                        <td class="text-end">@x.ERROR_COUNT</td>
+                                        <td class="text-end">@x.WARNING_COUNT</td>
+                                        <td class="text-end"><a href="@list(x.DAY, x.DAY, type: "Database")">@x.DB_COUNT</a></td>
+                                        <td class="text-end"><a href="@list(x.DAY, x.DAY, type: "API")">@x.API_COUNT</a></td>
+                                        <td class="text-end">@x.APP_COUNT</td>
+                                        <td class="text-end"><a href="@list(x.DAY, x.DAY, handled: "N")">@x.UNHANDLED_COUNT</a></td>
+                                        <td class="text-end"><a href="@list(x.DAY, x.DAY, status: "NEW")">@x.OPEN_COUNT</a></td>
+                                        <td class="text-end">@x.USERS_COUNT</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="row g-3">
+                        <div class="col-lg-5">
+                            <div class="ull-sec"><i class="fas fa-cubes me-1"></i>Errors per module</div>
+                            <table class="table table-sm align-middle">
+                                <thead class="table-light"><tr><th>Module</th><th class="text-end">Total</th><th class="text-end">Open</th></tr></thead>
+                                <tbody>
+                                    @foreach (var mo in Model.Modules)
+                                    {
+                                        <tr><td><a href="@list(Model.From, Model.To, module: mo.MODULE == "-" ? null : mo.MODULE)">@mo.MODULE</a></td>
+                                            <td class="text-end">@mo.TOTAL</td><td class="text-end">@mo.OPEN_COUNT</td></tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="col-lg-7">
+                            <div class="ull-sec"><i class="fas fa-repeat me-1"></i>Most frequent errors</div>
+                            <table class="table table-sm align-middle">
+                                <thead class="table-light"><tr><th class="text-end">Count</th><th>Error</th><th>Last</th></tr></thead>
+                                <tbody>
+                                    @foreach (var t in Model.Top)
+                                    {
+                                        <tr>
+                                            <td class="text-end fw-semibold">@t.TOTAL</td>
+                                            <td class="small"><span class="font-monospace text-muted">@t.EXCEPTION_TYPE.Split('.').Last()</span><br />@t.MSG</td>
+                                            <td class="small text-nowrap"><a class="font-monospace" href="@Url.Action("Details", "ErrorLog", new { id = t.LAST_ERROR_ID })">@t.LAST_ERROR_ID</a><br />@t.LAST_TIME.ToString("dd/MM hh:mm tt")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                }
+            }
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    @if (Model.Loaded && days.Count > 0)
+    {
+        <script>
+            (function () {
+                var el = document.getElementById('elChart');
+                if (!el || typeof Chart === 'undefined') return;
+                new Chart(el, {
+                    type: 'bar',
+                    data: {
+                        labels: @Json.Serialize(labels),
+                        datasets: [
+                            { label: 'Database', data: @Json.Serialize(days.Select(x => x.DB_COUNT)), backgroundColor: '#d97706', stack: 's' },
+                            { label: 'API', data: @Json.Serialize(days.Select(x => x.API_COUNT)), backgroundColor: '#0891b2', stack: 's' },
+                            { label: 'Application', data: @Json.Serialize(days.Select(x => x.APP_COUNT)), backgroundColor: '#6366f1', stack: 's' },
+                            { label: 'Unhandled', data: @Json.Serialize(days.Select(x => x.UNHANDLED_COUNT)), type: 'line', borderColor: '#111827', backgroundColor: 'rgba(17,24,39,.08)', fill: false, tension: .3, lineTension: .3 }
+                        ]
+                    },
+                    options: {
+                        responsive: true, maintainAspectRatio: false,
+                        // Chart.js 2 (xAxes/yAxes, legend) and 3+ (x/y, plugins.legend) - each ignores the other's keys
+                        scales: {
+                            xAxes: [{ stacked: true }], yAxes: [{ stacked: true, ticks: { beginAtZero: true, precision: 0 } }],
+                            x: { stacked: true }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } }
+                        },
+                        legend: { position: 'bottom' },
+                        plugins: { legend: { position: 'bottom' } }
+                    }
+                });
+            })();
+        </script>
+    }
+}

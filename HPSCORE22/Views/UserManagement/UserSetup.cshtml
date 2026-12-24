@@ -1,7 +1,9 @@
 @* Views/UserManagement/UserSetup.cshtml (old YA: UserSetup.aspx and UserStatusUpdate.aspx - same page,
    the status variant adds the Activate / Deactivate buttons).
    Create: UC_USERS (user = staff id, legacy password = staff id) + EM_EMPLOYEE + UC_USERROLE.
-   Edit: loads the user into the form (staff id locked), updates user + employee + role. *@
+   Edit: loads the user into the form (staff id locked), updates user + employee + role.
+   User Setup only (new in Admin24): the "Bulk Entry (Excel)" panel downloads a template and uploads it to create
+   many users (BulkUploadUsers) - data as in the file, Staff IDs that already exist are skipped. *@
 @model AlphaCare.Models.UserSetupViewModel
 
 @{
@@ -86,6 +88,51 @@
                     <button type="button" class="btn btn-outline-secondary" id="fReset"><i class="fas fa-rotate me-1"></i>Reset</button>
                 </div>
             </form>
+
+            @if (!Model.WithStatusButtons)
+            {
+                <div class="border rounded p-3 mb-3 bg-light" id="bulkBox">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                        <h6 class="mb-0 fw-semibold"><i class="fas fa-file-excel text-success me-2"></i>Bulk Entry (Excel)</h6>
+                        <a class="btn btn-sm btn-outline-success" href="@Url.Action("DownloadUserTemplate", "UserManagement")">
+                            <i class="fas fa-download me-1"></i>Download Template
+                        </a>
+                    </div>
+                    <div class="row g-2 align-items-end">
+                        <div class="col-md-5">
+                            <label for="bFile" class="form-label fw-semibold">Filled template (.xlsx) <span class="text-danger">*</span></label>
+                            <input type="file" id="bFile" class="form-control" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+                        </div>
+                        <div class="col-md-auto">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="bCheck" />
+                                <label class="form-check-label" for="bCheck">Check only (do not save)</label>
+                                <div class="form-text small mt-0">Validates every row and shows what would be saved / skipped - no user is created.</div>
+                            </div>
+                        </div>
+                        <div class="col-md-auto">
+                            <button type="button" class="btn btn-success" id="bUpload"><i class="fas fa-upload me-1"></i>Upload</button>
+                        </div>
+                    </div>
+                    <div class="form-text">One user per row; at most 500 rows. Staff IDs that already exist in the database (or repeat in the file) are skipped; rows with errors are listed below; only new valid rows are saved. New users log in with the Staff ID as username and password.</div>
+
+                    <div id="bResult" class="mt-3" style="display:none">
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                            <div id="bSummary" class="fw-semibold"></div>
+                            <div class="d-flex gap-2">
+                                <button type="button" class="btn btn-sm btn-outline-danger" id="bOnlyErr"><i class="fas fa-filter me-1"></i>Not saved only</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" id="bCsv"><i class="fas fa-file-csv me-1"></i>Download result</button>
+                            </div>
+                        </div>
+                        <div class="table-responsive" style="max-height:320px;overflow:auto">
+                            <table class="table table-sm table-bordered bg-white mb-0">
+                                <thead class="table-light"><tr><th class="text-center">Row</th><th>Staff ID</th><th>Name</th><th>Mobile</th><th>Email</th><th>Status</th><th>Message</th></tr></thead>
+                                <tbody id="bRows"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            }
 
             <hr />
 
@@ -243,6 +290,76 @@
                     }).then(function (res) { if (res && res.success) { SD.toast(res.message); setTimeout(function () { location.reload(); }, 700); } });
                 });
             });
+
+            // ---- Excel bulk entry ----
+            var bUpload = byId('bUpload');
+            var bData = [];
+            var bErrOnly = false;
+            function drawBulk() {
+                var list = bErrOnly ? bData.filter(function (r) { return r.status === 'Failed' || r.status === 'Skipped'; }) : bData;
+                byId('bRows').innerHTML = list.length === 0
+                    ? '<tr><td colspan="7" class="text-center text-muted">No row.</td></tr>'
+                    : list.map(function (r) {
+                        var cls = r.status === 'Failed' ? 'bg-danger-subtle text-danger' : r.status === 'Created' ? 'bg-success-subtle text-success'
+                            : r.status === 'Skipped' ? 'bg-warning-subtle text-warning-emphasis' : 'bg-info-subtle text-info';
+                        return '<tr><td class="text-center">' + r.row + '</td><td>' + SD.esc(r.staffId || '') + '</td><td>' + SD.esc(r.name || '') +
+                            '</td><td>' + SD.esc(r.mobile || '') + '</td><td>' + SD.esc(r.email || '') +
+                            '</td><td><span class="badge ' + cls + '">' + SD.esc(r.status) + '</span></td><td class="small">' + SD.esc(r.message || '') + '</td></tr>';
+                    }).join('');
+                byId('bOnlyErr').innerHTML = bErrOnly ? '<i class="fas fa-list me-1"></i>All rows' : '<i class="fas fa-filter me-1"></i>Not saved only';
+            }
+            if (bUpload) {
+                byId('bOnlyErr').addEventListener('click', function () { bErrOnly = !bErrOnly; drawBulk(); });
+                byId('bCsv').addEventListener('click', function () {
+                    var q = function (v) {
+                        v = String(v === null || v === undefined ? '' : v);
+                        if (/^[=+\-@@]/.test(v)) v = "'" + v;                     // not run as a formula in Excel
+                        return '"' + v.replace(/"/g, '""') + '"';
+                    };
+                    var lines = [['Row', 'Staff ID', 'Name', 'Mobile', 'Email', 'Status', 'Message'].map(q).join(',')]
+                        .concat(bData.map(function (r) { return [r.row, r.staffId, r.name, r.mobile, r.email, r.status, r.message].map(q).join(','); }));
+                    var blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+                    var a = document.createElement('a');
+                    a.href = URL.createObjectURL(blob);
+                    a.download = 'UserSetup_BulkResult.csv';
+                    document.body.appendChild(a); a.click(); a.remove();
+                    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+                });
+                bUpload.addEventListener('click', function () {
+                    var f = byId('bFile').files[0];
+                    if (!f) { SD.toast('Choose the filled Excel file (.xlsx).', true); return; }
+                    if (!/\.xlsx$/i.test(f.name)) { SD.toast('Only Excel .xlsx files are accepted.', true); return; }
+                    if (f.size > 5 * 1024 * 1024) { SD.toast('The file is larger than 5 MB.', true); return; }
+                    var checkOnly = byId('bCheck').checked;
+                    var fd = new FormData();
+                    fd.append('file', f);
+                    fd.append('checkOnly', checkOnly ? 'true' : 'false');
+                    var tok = document.querySelector('input[name="__RequestVerificationToken"]');
+                    if (tok) fd.append('__RequestVerificationToken', tok.value);
+                    var html = bUpload.innerHTML;
+                    var unlock = function () { bUpload.disabled = false; bUpload.innerHTML = html; };
+                    SD.lock(bUpload, checkOnly ? 'Checking...' : 'Uploading...');
+                    fetch('@Url.Action("BulkUploadUsers", "UserManagement")', { method: 'POST', body: fd, credentials: 'same-origin' })
+                        .then(function (r) {
+                            if (r.status === 413) throw new Error('The file is too large.');
+                            if (!r.ok) throw new Error('Server error (' + r.status + '). Please try again.');
+                            return r.json();
+                        })
+                        .then(function (res) {
+                            unlock();
+                            if (!res.success) { SD.toast(res.message, true); return; }
+                            bData = res.rows || [];
+                            bErrOnly = false;
+                            drawBulk();
+                            byId('bSummary').innerHTML = SD.esc(res.message);
+                            byId('bSummary').className = 'fw-semibold ' + (res.failed > 0 ? 'text-danger' : res.skipped > 0 ? 'text-warning-emphasis' : 'text-success');
+                            byId('bResult').style.display = '';
+                            SD.toast(res.message, res.failed > 0 && !(res.created > 0 || res.checkOnly));
+                            if (!res.checkOnly && res.created > 0) { byId('bFile').value = ''; }
+                        })
+                        .catch(function (err) { unlock(); SD.toast(err && err.message ? err.message : 'Server error. Please try again.', true); });
+                });
+            }
 
             byId('fm').addEventListener('submit', function (e) {
                 e.preventDefault();

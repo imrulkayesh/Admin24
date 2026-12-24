@@ -1,0 +1,287 @@
+@* Views/ErrorLog/Index.cshtml - centralized error log (APP_ERROR_LOG): filters travel in the URL (GET, bookmarkable)
+   like the other reports; "Excel" downloads the same rows as CSV (?export=1). Table: sort / search / paging via
+   SD.initList. Tick rows -> Resolved / Ignored / Re-open (ErrorLog/SetStatus). Row -> Details (stack trace). *@
+@model AlphaCare.Models.ErrorLogListViewModel
+
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    ViewData["Title"] = "Error Log";
+    var f = Model.Filter;
+    string d(DateTime? v) => v?.ToString("yyyy-MM-dd") ?? "";
+
+    var q = new Dictionary<string, string?>
+    {
+        ["run"] = "1",
+        ["From"] = f.From?.ToString("yyyy-MM-dd"), ["To"] = f.To?.ToString("yyyy-MM-dd"),
+        ["Level"] = f.Level, ["Type"] = f.Type, ["Module"] = f.Module, ["Status"] = f.Status, ["Handled"] = f.Handled,
+        ["Text"] = f.Text, ["User"] = f.User, ["export"] = "1"
+    };
+    string excelUrl = Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(Url.Action("Index", "ErrorLog")!,
+        q.Where(kv => !string.IsNullOrEmpty(kv.Value)).ToDictionary(kv => kv.Key, kv => kv.Value));
+
+    string levelBadge(string l) => l switch
+    {
+        "Critical" => "bg-danger text-white",
+        "Error" => "bg-danger-subtle text-danger",
+        _ => "bg-warning-subtle text-warning-emphasis"
+    };
+    string statusBadge(string s) => s switch
+    {
+        "RESOLVED" => "bg-success-subtle text-success",
+        "IGNORED" => "bg-secondary-subtle text-secondary",
+        _ => "bg-primary-subtle text-primary"
+    };
+    string typeIcon(string t) => t switch
+    {
+        "Database" => "fa-database",
+        "API" => "fa-plug",
+        "Email" => "fa-envelope",
+        _ => "fa-code"
+    };
+}
+
+<div class="sd-page" data-smart-page>
+    @Html.AntiForgeryToken()
+    <div class="card shadow-sm border-0">
+        <div class="sd-head">
+            <h5 class="mb-0"><i class="fas fa-bug me-2"></i>Error Log</h5>
+            <span class="sd-date"><i class="far fa-calendar me-1"></i>@DateTime.Today.ToString("dddd, dd MMMM yyyy")</span>
+        </div>
+
+        <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <p class="text-muted small mb-0">
+                    <i class="fas fa-circle-info me-1"></i>
+                    Errors of every module: exceptions, database and API failures, background tasks. Secrets and personal data are masked before they are stored.
+                </p>
+                <span class="d-flex gap-2">
+                    <a class="btn btn-sm btn-outline-primary" href="@Url.Action("Report", "ErrorLog")"><i class="fas fa-chart-column me-1"></i>Date-wise Report</a>
+                    @if (Model.CanTest)
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="elTest" title="Writes a test entry to check that logging works"><i class="fas fa-vial me-1"></i>Log a test error</button>
+                    }
+                </span>
+            </div>
+
+            @if (TempData["ErrMsg"] is string em && em.Length > 0)
+            {
+                <div class="alert alert-warning py-2"><i class="fas fa-circle-exclamation me-1"></i>@em</div>
+            }
+            @if (Model.PendingFiles > 0)
+            {
+                <div class="alert alert-info py-2 small"><i class="fas fa-file-lines me-1"></i>@Model.PendingFiles fallback file(s) are waiting in App_Data/ErrorLogs (the database could not be written for a while). They are imported automatically once the database is reachable.</div>
+            }
+            @if (Model.Dropped > 0 || Model.Throttled > 0)
+            {
+                <div class="text-muted small mb-2"><i class="fas fa-gauge-high me-1"></i>Since the last app start: @Model.Throttled repeated entr(ies) skipped by the flood guard, @Model.Dropped dropped (queue full).</div>
+            }
+
+            <form method="get" action="@Url.Action("Index", "ErrorLog")" class="row g-2 align-items-end mb-3" autocomplete="off">
+                <input type="hidden" name="run" value="1" />
+                <div class="col-6 col-md-2">
+                    <label for="eFrom" class="form-label fw-semibold">From</label>
+                    <input type="date" id="eFrom" name="From" class="form-control" value="@d(f.From)" />
+                </div>
+                <div class="col-6 col-md-2">
+                    <label for="eTo" class="form-label fw-semibold">To</label>
+                    <input type="date" id="eTo" name="To" class="form-control" value="@d(f.To)" />
+                </div>
+                <div class="col-6 col-md-2">
+                    <label for="eLevel" class="form-label fw-semibold">Level</label>
+                    <select id="eLevel" name="Level" class="form-select" data-native>
+                        <option value="" selected="@(f.Level == "")">ALL</option>
+                        <option value="Critical" selected="@(f.Level == "Critical")">Critical</option>
+                        <option value="Error" selected="@(f.Level == "Error")">Error</option>
+                        <option value="Warning" selected="@(f.Level == "Warning")">Warning</option>
+                    </select>
+                </div>
+                <div class="col-6 col-md-2">
+                    <label for="eType" class="form-label fw-semibold">Type</label>
+                    <select id="eType" name="Type" class="form-select" data-native>
+                        <option value="" selected="@(f.Type == "")">ALL</option>
+                        <option value="Application" selected="@(f.Type == "Application")">Application</option>
+                        <option value="Database" selected="@(f.Type == "Database")">Database</option>
+                        <option value="API" selected="@(f.Type == "API")">API</option>
+                        <option value="Email" selected="@(f.Type == "Email")">Email</option>
+                    </select>
+                </div>
+                <div class="col-6 col-md-2">
+                    <label for="eModule" class="form-label fw-semibold">Module</label>
+                    <select id="eModule" name="Module" class="form-select" data-native>
+                        <option value="" selected="@(f.Module == "")">ALL</option>
+                        @foreach (var m in Model.Modules)
+                        {
+                            <option value="@m" selected="@(f.Module == m)">@m</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-6 col-md-2">
+                    <label for="eStatus" class="form-label fw-semibold">Status</label>
+                    <select id="eStatus" name="Status" class="form-select" data-native>
+                        <option value="" selected="@(f.Status == "")">ALL</option>
+                        <option value="NEW" selected="@(f.Status == "NEW")">New (open)</option>
+                        <option value="RESOLVED" selected="@(f.Status == "RESOLVED")">Resolved</option>
+                        <option value="IGNORED" selected="@(f.Status == "IGNORED")">Ignored</option>
+                    </select>
+                </div>
+                <div class="col-6 col-md-2">
+                    <label for="eHandled" class="form-label fw-semibold">Handled</label>
+                    <select id="eHandled" name="Handled" class="form-select" data-native>
+                        <option value="" selected="@(f.Handled == "")">ALL</option>
+                        <option value="N" selected="@(f.Handled == "N")">Unhandled (error page shown)</option>
+                        <option value="Y" selected="@(f.Handled == "Y")">Handled</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label for="eText" class="form-label fw-semibold">Error ID / text</label>
+                    <input type="text" id="eText" name="Text" class="form-control" maxlength="200" value="@f.Text" placeholder="E261207-XXXXXX, ORA-00942, message, URL..." />
+                </div>
+                <div class="col-md-2">
+                    <label for="eUser" class="form-label fw-semibold">User</label>
+                    <input type="text" id="eUser" name="User" class="form-control" maxlength="100" value="@f.User" placeholder="Staff ID / name" />
+                </div>
+                <div class="col-md-auto d-flex gap-2">
+                    <button type="submit" class="btn btn-primary"><i class="fas fa-magnifying-glass me-1"></i>Search</button>
+                    @if (Model.Searched && Model.Rows.Count > 0)
+                    {
+                        <a class="btn btn-outline-success" href="@excelUrl"><i class="fas fa-file-excel me-1"></i>Excel (CSV)</a>
+                    }
+                </div>
+            </form>
+
+            @if (!string.IsNullOrEmpty(Model.Message))
+            {
+                <div class="alert alert-warning py-2"><i class="fas fa-circle-exclamation me-1"></i>@Model.Message</div>
+            }
+
+            @if (Model.Searched)
+            {
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                    <span class="fw-semibold">@Model.Rows.Count error(s)</span>
+                    @if (Model.Truncated)
+                    {
+                        <span class="text-danger small"><i class="fas fa-triangle-exclamation me-1"></i>Only the newest @Model.MaxRows are shown. Please narrow the filter.</span>
+                    }
+                    @if (Model.Rows.Count > 0)
+                    {
+                        <span class="d-flex flex-wrap gap-2 align-items-center">
+                            <span class="small text-muted" id="elSelCount">0 selected</span>
+                            <input type="text" class="form-control form-control-sm" id="elRemarks" maxlength="500" placeholder="Remarks (optional)" style="width:220px" />
+                            <button type="button" class="btn btn-sm btn-success" data-status="RESOLVED"><i class="fas fa-check me-1"></i>Resolved</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-status="IGNORED"><i class="fas fa-eye-slash me-1"></i>Ignore</button>
+                            <button type="button" class="btn btn-sm btn-outline-primary" data-status="NEW"><i class="fas fa-rotate-left me-1"></i>Re-open</button>
+                        </span>
+                    }
+                </div>
+
+                <div class="sd-tools">
+                    <div class="input-group grow">
+                        <span class="input-group-text bg-white"><i class="fas fa-magnifying-glass text-muted"></i></span>
+                        <input type="text" class="form-control" id="sdSearch" placeholder="Search in the result..." autocomplete="off" />
+                    </div>
+                    <button type="button" class="sd-link" id="sdClear" style="display:none"><i class="fas fa-xmark me-1"></i>Clear filters</button>
+                    <button type="button" class="sd-link" id="sdResetSort" style="display:none"><i class="fas fa-arrow-rotate-left me-1"></i>Default order</button>
+                </div>
+
+                <div class="sd-pane active" id="pane-all" data-page-size="25">
+                    <div class="sd-wrap table-responsive">
+                        <table class="sd-table">
+                            <thead>
+                                <tr>
+                                    <th class="text-center"><input type="checkbox" class="form-check-input" id="elAll" title="Select the rows of this page" /></th>
+                                    <th class="sortable text-nowrap" data-sort="time">Time<i class="fas fa-sort arr"></i></th>
+                                    <th class="sortable text-nowrap" data-sort="eid">Error ID<i class="fas fa-sort arr"></i></th>
+                                    <th class="sortable" data-sort="lvl">Level<i class="fas fa-sort arr"></i></th>
+                                    <th class="sortable" data-sort="type">Type<i class="fas fa-sort arr"></i></th>
+                                    <th class="sortable" data-sort="mod">Module<i class="fas fa-sort arr"></i></th>
+                                    <th>Controller / Action</th>
+                                    <th class="sortable" data-sort="user">User<i class="fas fa-sort arr"></i></th>
+                                    <th>Message</th>
+                                    <th class="sortable" data-sort="st">Status<i class="fas fa-sort arr"></i></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @for (int i = 0; i < Model.Rows.Count; i++)
+                                {
+                                    var r = Model.Rows[i];
+                                    string msg = r.MESSAGE.Length > 160 ? r.MESSAGE[..157] + "..." : r.MESSAGE;
+                                    string user = string.Join(" - ", new[] { r.STAFF_ID, r.USER_NAME }.Where(x => !string.IsNullOrEmpty(x)));
+                                    string search = $"{r.ERROR_ID} {r.LOG_LEVEL} {r.ERROR_TYPE} {r.MODULE} {r.CONTROLLER} {r.ACTION} {user} {r.MESSAGE} {r.ERROR_CODE} {r.STATUS}".ToLowerInvariant();
+                                    <tr data-search="@search" data-i="@i" data-k-time="@r.LOG_TIME.Ticks" data-k-eid="@r.ERROR_ID" data-k-lvl="@r.LOG_LEVEL"
+                                        data-k-type="@r.ERROR_TYPE" data-k-mod="@((r.MODULE ?? "").ToLowerInvariant())" data-k-user="@user.ToLowerInvariant()" data-k-st="@r.STATUS">
+                                        <td class="text-center" data-label="Select"><div class="sd-cell"><input type="checkbox" class="form-check-input el-pick" value="@r.ERROR_ID" /></div></td>
+                                        <td class="text-nowrap" data-label="Time"><div class="sd-cell">@r.LOG_TIME.ToString("dd/MM/yyyy hh:mm:ss tt")</div></td>
+                                        <td class="text-nowrap" data-label="Error ID"><div class="sd-cell"><a href="@Url.Action("Details", "ErrorLog", new { id = r.ERROR_ID })" class="fw-semibold font-monospace">@r.ERROR_ID</a></div></td>
+                                        <td data-label="Level"><div class="sd-cell"><span class="badge @levelBadge(r.LOG_LEVEL)">@r.LOG_LEVEL</span>@if (r.IS_HANDLED == "N") {<span class="badge bg-dark ms-1" title="Unhandled - the user saw the error page">unhandled</span>}</div></td>
+                                        <td class="text-nowrap" data-label="Type"><div class="sd-cell"><i class="fas @typeIcon(r.ERROR_TYPE) text-muted me-1"></i>@r.ERROR_TYPE @if (!string.IsNullOrEmpty(r.ERROR_CODE)) {<span class="text-muted small">(@r.ERROR_CODE)</span>}</div></td>
+                                        <td data-label="Module"><div class="sd-cell">@(r.MODULE ?? "-")</div></td>
+                                        <td data-label="Controller / Action"><div class="sd-cell small">@(string.IsNullOrEmpty(r.CONTROLLER) ? "-" : r.CONTROLLER + " / " + r.ACTION)</div></td>
+                                        <td data-label="User"><div class="sd-cell small">@(user.Length == 0 ? "-" : user)</div></td>
+                                        <td data-label="Message"><div class="sd-cell small" title="@r.MESSAGE">@msg</div></td>
+                                        <td data-label="Status"><div class="sd-cell"><span class="badge @statusBadge(r.STATUS)">@r.STATUS</span></div></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="sd-empty" data-empty="all" style="@(Model.Rows.Count == 0 ? "" : "display:none")"><i class="far fa-face-smile"></i> No error found for this filter.</div>
+                    <div class="sd-empty" data-empty="filter" style="display:none"><i class="fas fa-filter-circle-xmark"></i> No row matched your search.</div>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        (function () {
+            if (document.getElementById('pane-all')) SD.initList();
+
+            var token = document.querySelector('input[name="__RequestVerificationToken"]');
+            function post(url, data) {
+                var fd = new FormData();
+                Object.keys(data).forEach(function (k) { fd.append(k, data[k]); });
+                if (token) fd.append('__RequestVerificationToken', token.value);
+                return fetch(url, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                    .then(function (r) { return r.json(); });
+            }
+
+            // ---- selection + status buttons ----
+            function picked() { return Array.prototype.slice.call(document.querySelectorAll('.el-pick:checked')).map(function (c) { return c.value; }); }
+            function count() { var n = document.getElementById('elSelCount'); if (n) n.textContent = picked().length + ' selected'; }
+            document.addEventListener('change', function (e) {
+                if (e.target.id === 'elAll') {
+                    // only the rows that are visible on the current page / search
+                    document.querySelectorAll('.el-pick').forEach(function (c) {
+                        var tr = c.closest('tr');
+                        if (tr && tr.offsetParent !== null) c.checked = e.target.checked;
+                    });
+                }
+                if (e.target.id === 'elAll' || e.target.classList.contains('el-pick')) count();
+            });
+            document.querySelectorAll('button[data-status]').forEach(function (b) {
+                b.addEventListener('click', function () {
+                    var ids = picked();
+                    if (ids.length === 0) { SD.toast('Tick at least one error first.', true); return; }
+                    b.disabled = true;
+                    post('@Url.Action("SetStatus", "ErrorLog")', { ids: ids.join(','), status: b.getAttribute('data-status'), remarks: (document.getElementById('elRemarks') || {}).value || '' })
+                        .then(function (res) {
+                            b.disabled = false;
+                            SD.toast(res.message, !res.success);
+                            if (res.success) setTimeout(function () { location.reload(); }, 700);
+                        })
+                        .catch(function () { b.disabled = false; SD.toast('Server error. Please try again.', true); });
+                });
+            });
+
+            // ---- super admin: test entry ----
+            var test = document.getElementById('elTest');
+            if (test) test.addEventListener('click', function () {
+                test.disabled = true;
+                post('@Url.Action("Test", "ErrorLog")', {})
+                    .then(function (res) { test.disabled = false; SD.toast(res.message, !res.success); })
+                    .catch(function () { test.disabled = false; SD.toast('Server error. Please try again.', true); });
+            });
+        })();
+    </script>
+}

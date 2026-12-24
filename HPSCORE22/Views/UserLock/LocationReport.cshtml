@@ -1,0 +1,177 @@
+@* Views/UserLock/LocationReport.cshtml - Location-wise User Lock Report (BS_BUSINESSCENTER = "Location").
+   Every number drills down to /UserLock/Report filtered on the location (+ status / dates), which lists the users
+   with their lock details. The date range applies to Locked / Gate Check / Other (by LASTLOCKDATE);
+   Total / Active / Ever locked / High / Total locks are always all users of the location. Read-only. *@
+@model AlphaCare.Models.LocationLockViewModel
+@using AlphaCare.Models
+
+@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    ViewData["Title"] = "Location-wise User Lock Report";
+    var rows = Model.Rows;
+    string iso(DateTime? v) => v?.ToString("yyyy-MM-dd") ?? "";
+    bool dated = Model.From.HasValue || Model.To.HasValue;
+
+    // drill-down link to the user report (dates only for the lock-based statuses, like the counts)
+    string drill(LocationLockRow r, string status, bool withDates) => Url.Action("Report", "UserLock", new
+    {
+        CenterId = r.CENTERID ?? -1,
+        Status = status,
+        From = withDates ? iso(Model.From) : null,
+        To = withDates ? iso(Model.To) : null,
+        High = Model.High
+    })!;
+    string link(int n, string href, string cls = "") => n == 0 ? "<span class=\"text-muted\">0</span>" : $"<a class=\"fw-semibold {cls}\" href=\"{System.Net.WebUtility.HtmlEncode(href)}\">{n}</a>";
+
+    int tUsers = rows.Sum(x => x.TOTAL_USERS), tLocked = rows.Sum(x => x.LOCKED_USERS), tGate = rows.Sum(x => x.GATE_USERS),
+        tHigh = rows.Sum(x => x.HIGH_USERS), tLocs = rows.Count(x => x.LOCKED_USERS > 0);
+}
+
+<style>
+    .ul-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+    .ul-tile { display: flex; align-items: center; gap: 12px; border: 1px solid #e8ecf3; border-radius: 14px; padding: 12px 14px; background: #fff; }
+    .ul-tile .ic { width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: #fff; flex: 0 0 auto; }
+    .ul-tile .num { font-size: 1.35rem; font-weight: 700; line-height: 1.1; }
+    .ul-tile .lbl { color: #64748b; font-size: .8rem; }
+    .ul-bar { height: 6px; background: #f1f5f9; border-radius: 4px; overflow: hidden; margin-top: 4px; min-width: 80px; }
+    .ul-bar > span { display: block; height: 100%; background: #dc2626; }
+</style>
+
+<div class="sd-page" data-smart-page>
+    <div class="card shadow-sm border-0">
+        <div class="sd-head">
+            <h5 class="mb-0"><i class="fas fa-location-dot me-2"></i>Location-wise User Lock Report</h5>
+            <span class="sd-date"><i class="far fa-calendar me-1"></i>@(dated ? $"Last lock {Model.From:dd MMM yyyy} - {Model.To:dd MMM yyyy}" : DateTime.Today.ToString("dddd, dd MMMM yyyy"))</span>
+        </div>
+
+        <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <p class="text-muted small mb-0">
+                    <i class="fas fa-circle-info me-1"></i>
+                    Click a number to see the users. With a date range, <b>Locked</b>, <b>Gate Check</b> and <b>Other</b> count only users whose last lock date is in the range.
+                </p>
+                <a class="btn btn-sm btn-outline-primary" href="@Url.Action("Report", "UserLock")"><i class="fas fa-user-lock me-1"></i>User Lock Count Report</a>
+            </div>
+
+            <form method="get" action="@Url.Action("LocationReport", "UserLock")" class="row g-2 align-items-end mb-3" autocomplete="off">
+                <div class="col-6 col-md-2">
+                    <label for="rFrom" class="form-label fw-semibold">Last lock from</label>
+                    <input type="date" id="rFrom" name="from" class="form-control" value="@iso(Model.From)" />
+                </div>
+                <div class="col-6 col-md-2">
+                    <label for="rTo" class="form-label fw-semibold">To</label>
+                    <input type="date" id="rTo" name="to" class="form-control" value="@iso(Model.To)" />
+                </div>
+                <div class="col-md-3">
+                    <label for="rCenter" class="form-label fw-semibold">Location</label>
+                    <select id="rCenter" name="centerId" class="form-select">
+                        <option value="0" selected="@(Model.CenterId == 0)">ALL</option>
+                        <option value="-1" selected="@(Model.CenterId == -1)">No location (no employee record)</option>
+                        @foreach (var l in Model.Locations)
+                        {
+                            <option value="@l.Value" selected="@(l.Value == Model.CenterId.ToString())">@l.Text</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-4 col-md-1">
+                    <label for="rHigh" class="form-label fw-semibold" title="Lock count from which a user is counted as high">High &ge;</label>
+                    <input type="number" id="rHigh" name="high" class="form-control" min="1" max="1000" value="@Model.High" />
+                </div>
+                <div class="col-md-auto">
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" id="rAll" name="all" value="1" @(Model.OnlyWithLocks ? "" : "checked") />
+                        <label class="form-check-label" for="rAll">Also locations without locked users</label>
+                    </div>
+                </div>
+                <div class="col-md-auto d-flex gap-2">
+                    <button type="submit" class="btn btn-primary"><i class="fas fa-magnifying-glass me-1"></i>Show</button>
+                    @if (Model.Searched && rows.Count > 0)
+                    {
+                        <a class="btn btn-outline-success" href="@Url.Action("LocationReport", "UserLock", new { from = iso(Model.From), to = iso(Model.To), centerId = Model.CenterId, high = Model.High, all = Model.OnlyWithLocks ? 0 : 1, export = 1 })"><i class="fas fa-file-excel me-1"></i>Excel (CSV)</a>
+                    }
+                </div>
+            </form>
+
+            @if (!string.IsNullOrEmpty(Model.Message))
+            {
+                <div class="alert alert-warning py-2"><i class="fas fa-circle-exclamation me-1"></i>@Model.Message</div>
+            }
+
+            @if (Model.Searched)
+            {
+                <div class="ul-tiles mb-3">
+                    <div class="ul-tile"><span class="ic" style="background:#4f46e5"><i class="fas fa-location-dot"></i></span><span><span class="num">@tLocs</span><br /><span class="lbl">Locations with locked users</span></span></div>
+                    <div class="ul-tile"><span class="ic" style="background:#64748b"><i class="fas fa-users"></i></span><span><span class="num">@tUsers</span><br /><span class="lbl">Users (listed locations)</span></span></div>
+                    <div class="ul-tile"><span class="ic" style="background:#dc2626"><i class="fas fa-lock"></i></span><span><span class="num">@tLocked</span><br /><span class="lbl">Locked users</span></span></div>
+                    <div class="ul-tile"><span class="ic" style="background:#d97706"><i class="fas fa-truck-ramp-box"></i></span><span><span class="num">@tGate</span><br /><span class="lbl">Dispatch Gate Check pending users</span></span></div>
+                    <div class="ul-tile"><span class="ic" style="background:#be123c"><i class="fas fa-triangle-exclamation"></i></span><span><span class="num">@tHigh</span><br /><span class="lbl">Users with lock count &ge; @Model.High</span></span></div>
+                </div>
+
+                <div class="sd-tools">
+                    <div class="input-group grow">
+                        <span class="input-group-text bg-white"><i class="fas fa-magnifying-glass text-muted"></i></span>
+                        <input type="text" class="form-control" id="sdSearch" placeholder="Search location..." autocomplete="off" />
+                    </div>
+                    <button type="button" class="sd-link" id="sdClear" style="display:none"><i class="fas fa-xmark me-1"></i>Clear filters</button>
+                    <button type="button" class="sd-link" id="sdResetSort" style="display:none"><i class="fas fa-arrow-rotate-left me-1"></i>Default order</button>
+                </div>
+
+                <div class="sd-pane active" id="pane-all" data-page-size="25">
+                    <div class="sd-wrap table-responsive">
+                        <table class="sd-table">
+                            <thead>
+                                <tr>
+                                    <th class="text-center">SL</th>
+                                    <th class="sortable" data-sort="loc">Location<i class="fas fa-sort arr"></i></th>
+                                    <th class="sortable text-center" data-sort="tot">Total Users<i class="fas fa-sort arr"></i></th>
+                                    <th class="sortable text-center" data-sort="lck">Locked Users<i class="fas fa-sort arr"></i></th>
+                                    <th class="sortable text-center" data-sort="gate">Dispatch Gate Check Pending Users<i class="fas fa-sort arr"></i></th>
+                                    <th class="sortable text-center" data-sort="oth">Other Locked<i class="fas fa-sort arr"></i></th>
+                                    <th class="sortable text-center" data-sort="ever">Ever Locked<i class="fas fa-sort arr"></i></th>
+                                    <th class="sortable text-center" data-sort="high">Lock Count &ge; @Model.High<i class="fas fa-sort arr"></i></th>
+                                    <th class="sortable text-center" data-sort="sum">Total Locks<i class="fas fa-sort arr"></i></th>
+                                    <th class="sortable text-nowrap" data-sort="last">Last Lock<i class="fas fa-sort arr"></i></th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @for (int i = 0; i < rows.Count; i++)
+                                {
+                                    var r = rows[i];
+                                    string name = r.CENTERNAME ?? "No location";
+                                    int pct = r.TOTAL_USERS == 0 ? 0 : (int)Math.Round(100.0 * r.LOCKED_USERS / r.TOTAL_USERS);
+                                    <tr data-search="@($"{name} {r.CENTERCODE}".ToLowerInvariant())" data-i="@i" data-k-loc="@name.ToLowerInvariant()" data-k-tot="@r.TOTAL_USERS"
+                                        data-k-lck="@r.LOCKED_USERS" data-k-gate="@r.GATE_USERS" data-k-oth="@r.OTHER_LOCKED" data-k-ever="@r.EVER_LOCKED"
+                                        data-k-high="@r.HIGH_USERS" data-k-sum="@r.TOTAL_LOCKS" data-k-last="@(r.LAST_LOCK?.Ticks ?? 0)">
+                                        <td class="text-center" data-label="SL"><div class="sd-cell">@(i + 1)</div></td>
+                                        <td data-label="Location"><div class="sd-cell"><span class="fw-semibold @(r.CENTERNAME == null ? "text-muted" : "")">@name</span>@if (!string.IsNullOrEmpty(r.CENTERCODE)) {<span class="small text-muted"> (@r.CENTERCODE)</span>}</div></td>
+                                        <td class="text-center" data-label="Total Users"><div class="sd-cell">@Html.Raw(link(r.TOTAL_USERS, drill(r, UserLockStatus.All, false)))</div></td>
+                                        <td class="text-center" data-label="Locked Users">
+                                            <div class="sd-cell">@Html.Raw(link(r.LOCKED_USERS, drill(r, UserLockStatus.Locked, true), "text-danger"))
+                                                <div class="ul-bar" title="@pct% of the users"><span style="width:@pct%"></span></div></div>
+                                        </td>
+                                        <td class="text-center" data-label="Gate Check Pending"><div class="sd-cell">@Html.Raw(link(r.GATE_USERS, drill(r, UserLockStatus.Gate, true), "text-warning-emphasis"))</div></td>
+                                        <td class="text-center" data-label="Other Locked"><div class="sd-cell">@Html.Raw(link(r.OTHER_LOCKED, drill(r, UserLockStatus.Other, true)))</div></td>
+                                        <td class="text-center" data-label="Ever Locked"><div class="sd-cell">@Html.Raw(link(r.EVER_LOCKED, drill(r, UserLockStatus.LockedOrEver, false)))</div></td>
+                                        <td class="text-center" data-label="High"><div class="sd-cell">@Html.Raw(link(r.HIGH_USERS, drill(r, UserLockStatus.High, false), "text-danger"))</div></td>
+                                        <td class="text-center" data-label="Total Locks"><div class="sd-cell">@r.TOTAL_LOCKS</div></td>
+                                        <td class="text-nowrap" data-label="Last Lock"><div class="sd-cell">@(r.LAST_LOCK?.ToString("dd/MM/yyyy hh:mm tt") ?? "-")</div></td>
+                                        <td data-label=""><div class="sd-cell"><a class="btn btn-sm btn-outline-primary text-nowrap" href="@drill(r, UserLockStatus.LockedOrEver, false)"><i class="fas fa-users me-1"></i>Users</a></div></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="sd-empty" data-empty="all" style="@(rows.Count == 0 ? "" : "display:none")"><i class="far fa-face-smile"></i> No location with locked users for this filter.</div>
+                    <div class="sd-empty" data-empty="filter" style="display:none"><i class="fas fa-filter-circle-xmark"></i> No location matched your search.</div>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        (function () { if (document.getElementById('pane-all')) SD.initList(); })();
+    </script>
+}
